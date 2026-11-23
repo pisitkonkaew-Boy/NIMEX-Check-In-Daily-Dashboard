@@ -12,7 +12,7 @@ var SYNC_NAME = { nimex_config_v1: 'Config ค่าปรับราย DC', n
 var RES = ['nimex_results_v1', 'nimex_meta_v1'];
 var COLS = ['dc','code','plate','vehicleType','vehicleKind','dateISO','configStart','checkinTime','diffMin','distanceKm','status','fine','waived','waivedFine','billDelivered','dropTotal','dropDelivered','billFailed'];
 var NULLABLE = { diffMin: 1, distanceKm: 1 }, ZERO = { fine: 1, waivedFine: 1, billDelivered: 1, dropTotal: 1, dropDelivered: 1, billFailed: 1 };
-var MEM = {}, dirty = {}, admin = !ONLINE, sheetCount = 0, updated = '', loaded = !ONLINE, SHARE = {};
+var sheetOK = false, MEM = {}, dirty = {}, admin = !ONLINE, sheetCount = 0, updated = '', loaded = !ONLINE, SHARE = {};
 var orig = { save: window.storageSave, load: window.storageLoad, del: window.storageDelete, goPage: window.goPage,
   saveTo: window.saveToStorage, clear: window.clearStoredData, pwd: window.requireSettingsPassword,
   waive1: window.toggleWaiveRecord, waiveDC: window.waiveAllInDC };
@@ -66,6 +66,7 @@ function dirtyKeys() { return Object.keys(dirty); }
 
 /* ---------- ค่าตั้งแชร์/อินโฟกราฟิก ---------- */
 window.CID = {
+  autoSave: function () { autoSave(); },
   online: ONLINE,
   isAdmin: function () { return admin; },
   getShare: function () { if (!ONLINE) { try { return JSON.parse(orig.load(SHARE_LOCAL) || '{}'); } catch (e) { return {}; } } return SHARE; },
@@ -122,16 +123,20 @@ function say(t) { var m = $('cid-msg'); if (!m) { m = document.createElement('di
 
 /* ---------- บันทึกทั้งหมดลง Sheet ---------- */
 var saving = false;
-function saveAll() {
-  if (!admin) return openLogin(saveAll);
-  if (saving) return;
+function saveAll(opt) {
+  var auto = opt && opt.auto === true;
+  if (!admin) return auto ? bar() : openLogin(saveAll);
+  if (saving) { if (auto) pendingAuto = true; return; }
   var d = dirtyKeys(); if (!d.length) return;
   var rows = S.results, dates = Array.from(new Set(rows.map(function (r) { return r.dateISO; }))).sort(), dcs = new Set(rows.map(function (r) { return r.dc; })).size;
   var setK = d.filter(function (k) { return k !== 'results'; });
   var txt = 'บันทึกลง Google Sheet ให้ผู้ชมทุกคนเห็น\n';
   if (dirty.results) txt += '\n• ผลการ Check-in ' + rows.length.toLocaleString() + ' รายการ (ใน Sheet ตอนนี้ ' + sheetCount.toLocaleString() + ')\n• วันที่ ' + (dates.length ? fmtTH(dates[0]) + ' – ' + fmtTH(dates[dates.length - 1]) + ' (' + dates.length + ' วัน)' : '—') + '\n• ' + dcs + ' DC\n  ข้อมูลผลใน Sheet จะถูกแทนที่ด้วยชุดนี้ทั้งหมด';
   if (setK.length) txt += '\n• ค่าตั้ง: ' + setK.map(function (k) { return SYNC_NAME[k]; }).join(', ');
-  if (!window.confirm(txt)) return;
+  /* บันทึกอัตโนมัติหลังประมวลผล: ข้ามหน้าต่างยืนยัน เว้นแต่ข้อมูลดูผิดปกติ (โหลดจาก Sheet ไม่สำเร็จ หรือจำนวนรายการลดลงมาก) */
+  var risky = !sheetOK || (dirty.results && sheetCount > 0 && rows.length < sheetCount * 0.9);
+  if (auto && risky) txt = '⚠️ ระบบหยุดบันทึกอัตโนมัติ เพราะ' + (!sheetOK ? 'โหลดข้อมูลจาก Sheet ไม่สำเร็จ' : 'จำนวนรายการลดลงจาก ' + sheetCount.toLocaleString() + ' เหลือ ' + rows.length.toLocaleString()) + '\nตรวจสอบก่อน แล้วกด OK เพื่อบันทึกต่อ\n\n' + txt;
+  if ((!auto || risky) && !window.confirm(txt)) return;
   saving = true; say('กำลังบันทึก…');
   var p = Promise.resolve();
   if (setK.length) p = p.then(function () { var o = {}; setK.forEach(function (k) { o[k] = MEM[k] == null ? null : MEM[k]; }); return post({ a: 'settings', settings: o }); })
@@ -140,8 +145,11 @@ function saveAll() {
     .then(function (r) { sheetCount = r.total; delete dirty.results; });
   p.then(function () { updated = new Date().toISOString(); say('✓ บันทึกแล้ว · ผู้ชมเห็นข้อมูลใหม่แล้ว'); toast('✅ บันทึกลง Google Sheet แล้ว'); })
     .catch(function (e) { say('บันทึกไม่สำเร็จ: ' + errTh(e) + ' (ข้อมูลเดิมใน Sheet ยังอยู่ครบ)'); })
-    .then(function () { saving = false; bar(); });
+    .then(function () { saving = false; bar(); if (pendingAuto) { pendingAuto = false; saveAll({ auto: true }); } });
 }
+var pendingAuto = false;
+/* เรียกจากหน้าเว็บหลังประมวลผลไฟล์ (อัปโหลด, ประมวลผลใหม่, Waive จากไฟล์) */
+function autoSave() { if (!ONLINE || !loaded) return; setTimeout(function () { saveAll({ auto: true }); }, 300); }
 function pushRows(rows, step) {
   var i = 0;
   return post({ a: 'begin' }).then(function next() {
@@ -213,7 +221,7 @@ function start() {
     try { SHARE = st.share ? JSON.parse(st.share) : {}; } catch (e) { SHARE = {}; }
     var ci = {}; (R.cols || COLS).forEach(function (c, i) { ci[c] = i; });
     S.results = (R.rows || []).map(function (a) { return dec(COLS.map(function (c) { return a[ci[c]]; })); });
-    sheetCount = S.results.length; updated = R.updated || '';
+    sheetCount = S.results.length; updated = R.updated || ''; sheetOK = true;
     var noSun = S.results.filter(function (r) { return !(r.dateISO && new Date(r.dateISO + 'T00:00:00').getDay() === 0); });
     var sunCut = S.results.length - noSun.length; S.results = noSun;
     loaded = true; dirty = {}; if (sunCut) dirty.results = 1;   /* มีวันอาทิตย์ใน Sheet → แอดมินกดบันทึกเพื่อลบออก */

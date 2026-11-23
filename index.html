@@ -1577,7 +1577,7 @@ function _proc(){
       a.dc<b.dc?-1:a.dc>b.dc?1:a.dateISO<b.dateISO?-1:a.dateISO>b.dateISO?1:a.code.localeCompare(b.code));
 
     saveToStorage(S.results);
-    updateBadge();buildAllViews();
+    updateBadge();buildAllViews();window.CID&&CID.autoSave&&CID.autoSave();
     const rbtn=document.getElementById('btn-reprocess');if(rbtn)rbtn.disabled=false;
     const mode=S.efficiencyRaw?'Full mode':'Check-in only';
     document.getElementById('process-status').textContent=
@@ -3158,7 +3158,7 @@ function applyWaiveFile(autoApply=false){
     }
     saveWaive();
     saveToStorage(S.results);
-    buildAllViews();
+    buildAllViews();window.CID&&CID.autoSave&&CID.autoSave();
     const debugInfo=notFound>0?`\nไฟล์Waive: ${notFoundSamples[0]||'?'}\nS.results: ${samplePlateResult}|${sampleDateResult}`:'';
     const msg=`✅ Waive สำเร็จ ${matched.toLocaleString()} รายการ`+
       (alreadyWaived?` | ⏭ Waive แล้ว ${alreadyWaived}`:'') +
@@ -3276,7 +3276,7 @@ function reprocessData(){
         r.waived=wv||undefined;
         r.configStart=c.ss||r.configStart;
       }
-      saveToStorage(S.results);buildAllViews();
+      saveToStorage(S.results);buildAllViews();window.CID&&CID.autoSave&&CID.autoSave();
       document.getElementById('process-status').textContent=`✓ ประมวลผลใหม่แล้ว ${S.results.length.toLocaleString()} รายการ (เปลี่ยน ${changed} รายการ)`;
       hideLoading();showToast(`🔄 ประมวลผลใหม่แล้ว — เปลี่ยน ${changed} รายการ`);
     }catch(e){hideLoading();alert('ผิดพลาด: '+e.message);console.error(e);}
@@ -3607,8 +3607,8 @@ document.addEventListener('DOMContentLoaded', function(){
 })();
 
 </script>
-<script src="config.js?v=10"></script>
-<script src="boot.js?v=10"></script>
+<script src="config.js?v=11"></script>
+<script src="boot.js?v=11"></script>
 <script src="share.js?v=8"></script>
 <script src="period.js?v=7"></script>
 </body>
