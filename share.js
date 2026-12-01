@@ -458,6 +458,14 @@ function download(blob, name) { var a = document.createElement('a'); a.href = UR
 function say(m) { var x = $('cis-msg'); if (x) x.textContent = m; }
 function hasData() { if (!getFilteredData().length) { say('ไม่มีข้อมูลในช่วงที่เลือก'); return false; } return true; }
 function doInfo() { if (!hasData()) return; say('กำลังสร้างอินโฟกราฟิก…'); return ensureZmap().then(waitFonts).then(logoData).then(function (lg) { return toPng(infographic(lg), 1920, 1080, 2); }).then(function (b) { download(b, fname() + '-infographic-16x9.png'); say('✓ ดาวน์โหลดอินโฟกราฟิก 16:9 แล้ว (3840×2160)'); }).catch(function (e) { say('สร้างภาพไม่สำเร็จ: ' + e.message); }); }
+function dailyDay() { var p = window.cidDaily && cidDaily.pick(); return p ? fmtTH(p.d) : '—'; }
+function doDaily(kind) {
+  if (!hasData()) return; say('กำลังสร้างรายงานประจำวัน…');
+  return ensureZmap().then(waitFonts).then(logoData).then(function (lg) {
+    var o = kind === 'dc' ? cidDaily.dcSvg(lg) : cidDaily.plateSvg(lg); if (!o) throw new Error('ไม่มีข้อมูล');
+    return toPng(o.svg, o.W, o.H, 2).then(function (b) { download(b, 'NIMEX-CheckinDaily-' + o.d + (kind === 'dc' ? '-DC' : '-FinePlates') + '.png'); say('✓ ดาวน์โหลดรายงานประจำวัน ' + (kind === 'dc' ? 'สรุปราย DC' : 'ทะเบียนที่มีค่าปรับ') + ' แล้ว'); });
+  }).catch(function (e) { say('สร้างภาพไม่สำเร็จ: ' + e.message); });
+}
 function doPng() { if (!hasData()) return; if (!sections(period()).length) return say('กรุณาเลือกหัวข้ออย่างน้อย 1 หัวข้อ'); say('กำลังสร้างรูป…'); return waitFonts().then(logoData).then(function (lg) { var L = longSvg(lg); return toPng(L.svg, L.W, L.H, 2); }).then(function (b) { download(b, fname() + '.png'); say('✓ ดาวน์โหลดรูป PNG แล้ว'); }).catch(function (e) { say('สร้างรูปไม่สำเร็จ: ' + e.message); }); }
 function doXlsx() {
   if (!hasData()) return; var P = period(), secs = sections(P); if (!secs.length) return say('กรุณาเลือกหัวข้ออย่างน้อย 1 หัวข้อ');
@@ -500,6 +508,7 @@ function render() {
     '<p class="cis-note">🗓️ ' + E(P.curLabel) + ' · 📍 ' + E(scopeText()) + '<br>↔️ ' + (P.prevLabel ? 'เทียบ ' + E(P.prevLabel) : 'ไม่มีช่วงก่อนหน้า (ไม่มีข้อมูลในช่วงวันทำการก่อนหน้า หรือเลือก "ทุกเดือน")') +
     '<br>⚙️ ' + E(otherFilters()) + '<br>ใช้ช่วงที่เลือกบนแถบด้านบน (วัน / สัปดาห์ / เดือน / กำหนดเอง) — เปลี่ยนแล้วเปิดหน้าต่างนี้ใหม่</p>' +
     '<button type="button" class="cis-info" data-act="info">🖼️ อินโฟกราฟิก 16:9</button>' +
+    (window.cidDaily ? '<div class="cis-h">📅 รายงานประจำวัน (ภาพแนวตั้ง)</div><div class="cis-btns"><button type="button" data-act="dday">สรุปราย DC</button><button type="button" data-act="dplate">ทะเบียนที่มีค่าปรับ</button></div><p class="cis-note">ใช้วัน ' + E(dailyDay()) + ' (วันล่าสุดของช่วงที่เลือก) เทียบวันเดียวกันสัปดาห์ก่อน</p>' : '') +
     '<p class="cis-note">กราฟ 4 ช่อง' + (dayMode() ? ' (โหมดวัน)' : '') + ': ' + (dayMode() ? c.chartsDay : c.charts).map(function (id, i) { return (i + 1) + ') ' + E(CBY[id]); }).join(' · ') + ' · เกรด ' + (c.gradeOn ? 'เปิด' : 'ปิด') + (dayMode() && !hasRegions() ? ' · ⚠️ ยังโหลดภาคของ DC ไม่ได้' : '') + '</p>' +
     '<div class="cis-h">เลือกหัวข้อสำหรับ Excel / PowerPoint / PNG / ข้อความ</div><div class="cis-checks">' + SECS.map(function (s) { return '<label><input type="checkbox" data-sec="' + s[0] + '"' + (picked[s[0]] ? ' checked' : '') + '> ' + E(s[1]) + '</label>'; }).join('') + '</div>' +
     '<div class="cis-btns"><button type="button" data-act="xlsx">Excel</button><button type="button" data-act="pptx">PowerPoint</button><button type="button" data-act="png">รูป PNG ยาว</button></div>' +
@@ -549,7 +558,7 @@ function mount() {
     if (e.target === d) return close();
     var b = e.target.closest('[data-act]'); if (!b) return;
     var a = b.dataset.act;
-    if (a === 'close') close(); else if (a === 'info') doInfo(); else if (a === 'png') doPng(); else if (a === 'xlsx') doXlsx(); else if (a === 'pptx') doPptx();
+    if (a === 'close') close(); else if (a === 'info') doInfo(); else if (a === 'png') doPng(); else if (a === 'xlsx') doXlsx(); else if (a === 'pptx') doPptx(); else if (a === 'dday') doDaily('dc'); else if (a === 'dplate') doDaily('plate');
     else if (a === 'copy') { var t = $('cis-text'); (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(function () { say('✓ คัดลอกข้อความแล้ว'); }).catch(function () { t.select(); document.execCommand('copy'); say('✓ คัดลอกข้อความแล้ว'); }); }
     else if (a === 'settings') { close(); goPage('settings'); setTimeout(function () { var s = $('cid-share-set'); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 300); }
   });
