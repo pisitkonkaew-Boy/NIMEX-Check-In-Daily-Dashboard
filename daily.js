@@ -40,7 +40,8 @@ function pick() {
   if (!d) return null;
   var pd = isoOf(utc(d) - 7 * 864e5);
   var cur = all.filter(function (r) { return r.dateISO === d; }), prev = all.filter(function (r) { return r.dateISO === pd; });
-  return { d: d, pd: pd, cur: cur, prev: prev.length ? prev : null };
+  var m0 = d.slice(0, 8) + '01', month = all.filter(function (r) { return r.dateISO >= m0 && r.dateISO <= d; });
+  return { d: d, pd: pd, cur: cur, prev: prev.length ? prev : null, month: month, m0: m0 };
 }
 
 /* ---------- ส่วนร่วม: หัว KPI ท้าย ---------- */
@@ -163,9 +164,19 @@ function plateSvg(logo) {
   var fined = P.cur.filter(function (r) { return r.fine > 0; }), S0 = stats(P.cur), SP = P.prev ? stats(P.prev) : null, s = '', y = 0;
   var HH = 176; s += header(logo, 'ทะเบียนที่มีค่าปรับ', P, HH); y = HH + 24;
   var fc = function (rows, k) { return new Set(rows.filter(function (r) { return r.fine > 0 && key(r.status) === k; }).map(function (r) { return r.plate || r.code; })).size; };
+  /* สะสมตั้งแต่วันที่ 1 ของเดือนถึงวันรายงาน (ราย DC + ทะเบียน) */
+  var MN = new Date(utc(P.d)).toLocaleDateString('th-TH', { month: 'short', timeZone: 'UTC' }), MD = +P.d.slice(8);
+  var cum = new Map(), cumDc = new Map(), cumFine = 0;
+  P.month.forEach(function (r) {
+    if (!(r.fine > 0)) return; cumFine += r.fine;
+    var k = r.dc + '|' + (r.plate || r.code), c = cum.get(k); if (!c) cum.set(k, c = { dc: r.dc, plate: r.plate || r.code, vt: r.vehicleType, n: 0, fine: 0, today: false, last: '' });
+    c.n++; c.fine += r.fine; if (r.dateISO === P.d) c.today = true; if (r.dateISO > c.last) c.last = r.dateISO;
+    cumDc.set(r.dc, (cumDc.get(r.dc) || 0) + r.fine);
+  });
+  var mLabel = (MD > 1 ? '1–' + MD + ' ' : MD + ' ') + MN;
   var g = kpiGrid(y, [
     { l: 'คันที่มีค่าปรับ', txt: nf(S0.fineCars), unit: 'คัน', v: S0.fineCars, pv: SP && SP.fineCars, kind: 'n', dir: -1, bar: BAD, sub: new Set(fined.map(function (r) { return r.dc; })).size + ' DC' },
-    { l: 'ค่าปรับรวม', txt: nf(S0.fine), unit: 'บาท', v: S0.fine, pv: SP && SP.fine, kind: 'baht', dir: -1, bar: BAD },
+    { l: 'ค่าปรับรวม', txt: nf(S0.fine), unit: 'บาท', v: S0.fine, pv: SP && SP.fine, kind: 'baht', dir: -1, bar: BAD, sub: 'สะสม ' + mLabel + ' ' + nf(cumFine) },
     { l: 'สาเหตุของค่าปรับ', bar: GOLD, lines: ['lt', 'wp', 'ab'].map(function (k) { var n = fc(P.cur, k); return [COL[k], SNAME[k], n ? n + ' คัน · ' + nf(S0.f[k]) + ' บาท' : '–', n]; }) }
   ]);
   s += g.s; y += g.h + 30;
@@ -175,13 +186,16 @@ function plateSvg(logo) {
     var byDc = new Map(); fined.forEach(function (r) { var a = byDc.get(r.dc); if (!a) byDc.set(r.dc, a = []); a.push(r); });
     var dcs = Array.from(byDc.keys()).map(function (dc) { var a = byDc.get(dc); return { dc: dc, rows: a, fine: a.reduce(function (t, r) { return t + r.fine; }, 0) }; })
       .sort(function (a, b) { return b.fine - a.fine || b.rows.length - a.rows.length; });
-    var rh = 40;
+    var rh = 40, CX = 846;   /* คอลัมน์ "สะสม" */
+    s += T(52, y + 4, 'ทะเบียน', { fs: 13, fw: 600, c: MUTE }) + T(178, y + 4, 'ประเภทรถ', { fs: 13, fw: 600, c: MUTE }) + T(372, y + 4, 'สาเหตุ / รายละเอียด', { fs: 13, fw: 600, c: MUTE }) + T(CX, y + 4, 'สะสม ' + mLabel, { fs: 13, fw: 600, c: MUTE, a: 'middle' }) + T(W - 52, y + 4, 'วันนี้', { fs: 13, fw: 600, c: MUTE, a: 'end' });
+    y += 14;
     dcs.forEach(function (G) {
       var rg = regionOf(G.dc);
       s += R(32, y, W - 64, 48, NAVY, 10);
       s += T(52, y + 32, cut(G.dc, 30), { fs: 19, fw: 600, c: '#fff' });
       if (rg !== 'ไม่ระบุ') { var gw = tw(rg, 14, 600) + 28, tx = 52 + tw(cut(G.dc, 30), 19, 600) + 14; s += R(tx, y + 12, gw, 26, GOLD, 13) + T(tx + gw / 2, y + 31, rg, { fs: 14, fw: 600, c: NAVY, a: 'middle' }); }
       s += T(W - 52, y + 32, G.rows.length + ' คัน · ' + nf(G.fine) + ' บาท', { fs: 18, fw: 600, c: GOLD2, a: 'end' });
+      s += T(CX, y + 32, 'สะสม ' + nf(cumDc.get(G.dc) || 0), { fs: 14, c: '#cfdcf2', a: 'middle' });
       y += 48;
       G.rows.sort(function (a, b) { return b.fine - a.fine || String(a.plate).localeCompare(String(b.plate)); }).forEach(function (r, i) {
         var k = key(r.status), last = i === G.rows.length - 1;
@@ -190,7 +204,9 @@ function plateSvg(logo) {
         s += T(178, y + 27, cut(vt(r.vehicleType), 19), { fs: 14, c: MUTE });
         var lab = SNAME[k] || r.status, cw = tw(lab, 14, 600) + 24, cx = 372;
         s += R(cx, y + 9, cw, 24, COL[k] || MUTE, 12) + T(cx + cw / 2, y + 26, lab, { fs: 14, fw: 600, c: '#fff', a: 'middle' });
-        s += T(cx + cw + 12, y + 27, cut(detail(r), 44), { fs: 15 });
+        s += T(cx + cw + 12, y + 27, cut(detail(r), 34), { fs: 14.5 });
+        var C = cum.get(r.dc + '|' + (r.plate || r.code)) || { n: 1, fine: r.fine }, hot = C.n >= 3, pw = 128;
+        s += R(CX - pw / 2, y + 7, pw, 26, hot ? '#fde3e8' : '#eef2f9', 13) + T(CX, y + 26, C.n + ' ครั้ง · ' + nf(C.fine), { fs: 14.5, fw: 600, c: hot ? BAD : NAVY, a: 'middle' });
         s += T(W - 52, y + 27, nf(r.fine), { fs: 17, fw: 600, c: BAD, a: 'end' });
         y += rh;
         if (last) { s += R(32, y, W - 64, 4, BG); }
@@ -200,7 +216,25 @@ function plateSvg(logo) {
     s += R(32, y, W - 64, 56, '#fff', 12) + R(32, y, 6, 56, BAD) + T(52, y + 36, 'รวม ' + nf(S0.fineCars) + ' คัน จาก ' + dcs.length + ' DC', { fs: 19, fw: 600 }) + T(W - 52, y + 36, nf(S0.fine) + ' บาท', { fs: 22, fw: 600, c: BAD, a: 'end' });
     y += 56 + 24;
   }
-  s += footer(y, 'แสดงเฉพาะรายการที่มีค่าปรับหลัง Waive · เรียง DC ค่าปรับสูงสุดก่อน · ไม่ CI = ไม่ Check in'); y += 56;
+  /* ทะเบียนค่าปรับสะสมสูงสุดของเดือน (รวมคันที่วันนี้ไม่โดนปรับ) */
+  var top = Array.from(cum.values()).sort(function (a, b) { return b.fine - a.fine || b.n - a.n; }).slice(0, 10);
+  if (top.length) {
+    s += R(32, y, W - 64, 52, NAVY, 10) + T(52, y + 34, '🏆 ทะเบียนค่าปรับสะสมสูงสุด ' + mLabel + ' ' + (+P.d.slice(0, 4) + 543), { fs: 20, fw: 600, c: '#fff' }) + T(W - 52, y + 34, 'รวมทั้งเดือน ' + nf(cumFine) + ' บาท', { fs: 16, fw: 600, c: GOLD2, a: 'end' });
+    y += 52;
+    var mx = top[0].fine || 1;
+    top.forEach(function (c, i) {
+      s += R(32, y, W - 64, 42, i % 2 ? '#f6f8fc' : '#fff');
+      s += R(48, y + 8, 28, 26, i < 3 ? GOLD : '#dbe6f7', 13) + T(62, y + 27, i + 1, { fs: 15, fw: 600, c: NAVY, a: 'middle' });
+      s += T(92, y + 28, c.plate, { fs: 17, fw: 600 }) + T(230, y + 28, cut(c.dc, 24), { fs: 15, c: MUTE });
+      s += R(540, y + 14, 220, 14, '#e6ebf3', 7) + R(540, y + 14, 220 * c.fine / mx, 14, BAD, 7);
+      s += T(780, y + 28, c.n + ' ครั้ง', { fs: 15, fw: 600 });
+      if (c.today) s += R(862, y + 9, 66, 24, '#fde3e8', 12) + T(895, y + 26, 'วันนี้', { fs: 13, fw: 600, c: BAD, a: 'middle' });
+      s += T(W - 52, y + 28, nf(c.fine), { fs: 17, fw: 600, c: BAD, a: 'end' });
+      y += 42;
+    });
+    y += 24;
+  }
+  s += footer(y, 'แสดงเฉพาะรายการที่มีค่าปรับหลัง Waive · สะสม = ตั้งแต่วันที่ 1 ของเดือนถึงวันรายงาน (ไม่นับวันอาทิตย์) · 3 ครั้งขึ้นไปเน้นสีแดง'); y += 56;
   return { svg: wrap(W, y, R(0, 0, W, y, BG) + s), W: W, H: y, d: P.d };
 }
 
