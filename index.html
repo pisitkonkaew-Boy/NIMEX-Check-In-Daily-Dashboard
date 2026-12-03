@@ -442,6 +442,11 @@ body:not(.nx-admin) .data-badge{pointer-events:none}
 .td-click:hover{text-decoration:underline;text-underline-offset:3px;background:rgba(212,175,55,.14)}
 .team-total-row td{border-top:2px solid #d4af37;font-size:13px;padding-top:10px;padding-bottom:10px}
 .modal-box.modal-wide{min-width:min(1100px,94vw);max-width:96vw}
+.plate-search{display:flex;gap:8px;margin-bottom:10px;max-width:640px}
+.plate-search input{flex:1;font-family:inherit;font-size:14px;padding:9px 16px;border:1.5px solid var(--border);border-radius:999px;background:var(--surface,#fff);color:var(--text)}
+.plate-search input:focus{outline:none;border-color:#d4af37;box-shadow:0 0 0 3px rgba(212,175,55,.2)}
+.plate-search button{font-family:inherit;font-size:13px;font-weight:600;border:0;border-radius:999px;padding:0 20px;background:#0a2a5e;color:#fff;cursor:pointer;min-height:38px}
+.td-plate-row{cursor:pointer}.td-plate-row:hover td{background:rgba(212,175,55,.12)}
 .td-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 .td-tools input{flex:1;min-width:200px;font-family:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--border);border-radius:999px;background:var(--bg);color:var(--text)}
 .td-seg{display:inline-flex;border:1px solid var(--border);border-radius:999px;overflow:hidden}
@@ -732,6 +737,11 @@ body[data-theme="dark"] .cis-note{color:#a3b4d0}
       <div id="team-no-data" class="empty-state"><div class="empty-icon">📊</div><h3>ยังไม่มีข้อมูล</h3><p>กรุณาอัปโหลดไฟล์ข้อมูลก่อน</p></div>
       <div id="team-content" style="display:none">
         <!-- Filter row -->
+        <form class="plate-search" onsubmit="event.preventDefault();searchPlate(document.getElementById('plate-q').value)" role="search">
+          <input type="search" id="plate-q" list="plate-q-list" autocomplete="off" placeholder="🔍 ค้นหาทะเบียน / รหัสรถ — ดูทุกวัน + Waive ค่าปรับ" aria-label="ค้นหาทะเบียน" onfocus="fillPlateList()" oninput="if(PLATE_SET.has(this.value))searchPlate(this.value)">
+          <datalist id="plate-q-list"></datalist>
+          <button type="submit">ค้นหา</button>
+        </form>
         <div class="filter-row" style="margin-bottom:14px">
           <select id="team-filter-dc" onchange="renderTeamTable()"><option value="">ทุก DC</option></select>
           <select id="team-filter-plate" onchange="renderTeamTable()"><option value="">ทุกทะเบียน</option></select>
@@ -2329,6 +2339,28 @@ const TEAM_METRIC={
   bpct:{t:'บิลทั้งหมด (% ส่งสำเร็จ)',f:r=>(r.billDelivered+r.billFailed)>0}
 };
 let _td={rows:[],view:'list',q:'',title:''};
+/* ค้นหารายทะเบียน: ทุกวันที่มีในระบบ (ไม่ขึ้นกับช่วงเวลา/ตัวกรองบนหน้า) */
+let PLATE_SET=new Set();
+function fillPlateList(){
+  const all=visibleResults(), set=new Set(); all.forEach(r=>{if(r.plate)set.add(r.plate);});
+  if(set.size===PLATE_SET.size)return; PLATE_SET=set;
+  document.getElementById('plate-q-list').innerHTML=[...set].sort((a,b)=>a.localeCompare(b,'th')).map(p=>`<option value="${escAttr(p)}">`).join('');
+}
+function searchPlate(q){
+  const norm=v=>String(v||'').replace(/[\s\-]/g,'').toLowerCase(), nq=norm(q); if(!nq)return;
+  const all=visibleResults();
+  let rows=all.filter(r=>norm(r.plate)===nq||norm(r.code)===nq);
+  if(!rows.length)rows=all.filter(r=>norm(r.plate).includes(nq)||norm(r.code).includes(nq));
+  rows.sort((a,b)=>b.dateISO.localeCompare(a.dateISO)||String(a.plate).localeCompare(String(b.plate),'th'));
+  const plates=new Set(rows.map(r=>r.plate||r.code));
+  const span=rows.length?` · ${rows[rows.length-1].dateTH} – ${rows[0].dateTH}`:'';
+  _td={rows,view:plates.size>1?'plate':'list',q:'',title:`ค้นหาทะเบียน "${q.trim()}" · ทุกวัน${span}`,dc:rows.length&&new Set(rows.map(r=>r.dc)).size===1?rows[0].dc:'',metric:'plate'};
+  document.getElementById('modal-title').textContent=_td.title;
+  document.querySelector('#detail-modal .modal-box').classList.add('modal-wide');
+  renderTeamDetail();
+  if(!rows.length)document.querySelector('#modal-body .td-wrap tbody').innerHTML='<tr><td colspan="13" class="no-data">ไม่พบทะเบียนนี้ในข้อมูล</td></tr>';
+  document.getElementById('detail-modal').classList.add('show');
+}
 function showTeamDetail(dc,metric){
   const M=TEAM_METRIC[metric]; if(!M)return;
   const base=(S.teamData||getFilteredData()).filter(r=>!dc||r.dc===dc);
@@ -2376,7 +2408,7 @@ function renderTeamDetail(){
       if(r.status==='ตรงเวลา')x.on++;else if(r.status==='สาย')x.lt++;else if(r.status==='Check in ไม่ตรงจุด')x.wp++;else x.ab++;});
     const arr=Object.values(g).sort((a,b)=>b.fine-a.fine||b.n-a.n);
     html+=`<div class="td-wrap"><table class="td-table"><thead><tr><th>#</th><th>ทะเบียน</th><th>รหัสรถ</th>${showDC?'<th>DC</th>':''}<th class="r">รายการ</th><th class="r">ตรงเวลา</th><th class="r">สาย</th><th class="r">ไม่ตรงจุด</th><th class="r">ไม่ Check in</th><th class="r">ค่าปรับ (บาท)</th></tr></thead><tbody>${
-      arr.map((x,i)=>`<tr><td>${i+1}</td><td style="font-weight:600">${x.plate}</td><td>${x.code||'-'}</td>${showDC?`<td>${[...x.dcs].join(', ')}</td>`:''}<td class="r">${x.n}</td><td class="r">${x.on}</td><td class="r">${x.lt}</td><td class="r">${x.wp}</td><td class="r">${x.ab}</td><td class="r" style="color:var(--danger);font-weight:700">${x.fine?x.fine.toLocaleString():'-'}</td></tr>`).join('')||'<tr><td colspan="10" class="no-data">ไม่พบข้อมูล</td></tr>'}</tbody></table></div>`;
+      arr.map((x,i)=>`<tr class="td-plate-row" data-pl="${escAttr(x.plate)}" title="กดดูทุกรายการของทะเบียนนี้"><td>${i+1}</td><td style="font-weight:600">${x.plate}</td><td>${x.code||'-'}</td>${showDC?`<td>${[...x.dcs].join(', ')}</td>`:''}<td class="r">${x.n}</td><td class="r">${x.on}</td><td class="r">${x.lt}</td><td class="r">${x.wp}</td><td class="r">${x.ab}</td><td class="r" style="color:var(--danger);font-weight:700">${x.fine?x.fine.toLocaleString():'-'}</td></tr>`).join('')||'<tr><td colspan="10" class="no-data">ไม่พบข้อมูล</td></tr>'}</tbody></table></div>`;
   }else{
     const LIM=1500, shown=rows.slice(0,LIM);
     html+=`<div class="td-wrap"><table class="td-table"><thead><tr><th>วันที่</th>${showDC?'<th>DC</th>':''}<th>ทะเบียน</th><th>รหัสรถ</th><th>ประเภทรถ</th><th>เข้างาน</th><th>Check in</th><th class="r">ช้า (นาที)</th><th class="r">ระยะ (กม.)</th><th>สถานะ</th><th class="r">ค่าปรับ</th>${bills?'<th class="r">บิลส่งได้</th><th class="r">บิลทั้งหมด</th>':''}</tr></thead><tbody>${
@@ -2388,6 +2420,7 @@ function renderTeamDetail(){
   qi.oninput=()=>{_td.q=qi.value;const pos=qi.selectionStart;renderTeamDetail();const n=document.getElementById('td-q');n.focus();n.setSelectionRange(pos,pos);};
   body.querySelectorAll('.td-seg button').forEach(b=>b.onclick=()=>{_td.view=b.dataset.v;renderTeamDetail();});
   document.getElementById('td-xlsx').onclick=()=>exportTeamDetail(rows);
+  body.querySelectorAll('[data-pl]').forEach(tr=>tr.onclick=()=>{_td.q=tr.dataset.pl;_td.view='list';renderTeamDetail();});
   body.querySelectorAll('[data-wk]').forEach(b=>b.onclick=e=>{e.stopPropagation();teamToggleWaive(b.dataset.wk);});
 }
 function exportTeamDetail(rows){
@@ -3607,10 +3640,10 @@ document.addEventListener('DOMContentLoaded', function(){
 })();
 
 </script>
-<script src="config.js?v=13"></script>
-<script src="boot.js?v=13"></script>
-<script src="daily.js?v=13"></script>
-<script src="share.js?v=13"></script>
-<script src="period.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script src="boot.js?v=14"></script>
+<script src="daily.js?v=14"></script>
+<script src="share.js?v=14"></script>
+<script src="period.js?v=14"></script>
 </body>
 </html>
