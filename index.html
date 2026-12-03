@@ -442,6 +442,10 @@ body:not(.nx-admin) .data-badge{pointer-events:none}
 .td-click:hover{text-decoration:underline;text-underline-offset:3px;background:rgba(212,175,55,.14)}
 .team-total-row td{border-top:2px solid #d4af37;font-size:13px;padding-top:10px;padding-bottom:10px}
 .modal-box.modal-wide{min-width:min(1100px,94vw);max-width:96vw}
+.ps-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.ps-form label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--text2);font-weight:600}
+.ps-form input{font-family:inherit;font-size:13px;padding:6px 10px;border:1.5px solid var(--border);border-radius:8px;background:var(--surface,#fff);color:var(--text);min-height:34px}
+.ps-form .ps-note{flex:1;min-width:160px}.ps-form button{min-height:34px}
 .plate-search{display:flex;gap:8px;margin-bottom:10px;max-width:640px}
 .plate-search input{flex:1;font-family:inherit;font-size:14px;padding:9px 16px;border:1.5px solid var(--border);border-radius:999px;background:var(--surface,#fff);color:var(--text)}
 .plate-search input:focus{outline:none;border-color:#d4af37;box-shadow:0 0 0 3px rgba(212,175,55,.2)}
@@ -1090,6 +1094,20 @@ body[data-theme="dark"] .cis-note{color:#a3b4d0}
           <div style="font-size:10.5px;color:var(--text3);margin-top:6px">* เว้นว่างช่องที่ไม่ต้องการเปลี่ยน — ใช้กับ DC ที่กรองแสดงอยู่เท่านั้น</div>
         </div>
       </div>
+      <div class="settings-section" id="ps-sec">
+        <h3>🚗 เวลาเข้างานรายทะเบียน (ข้อยกเว้น)</h3>
+        <p style="font-size:11.5px;color:var(--text2);margin:-4px 0 10px">ใช้แทนเวลาเข้างานของ DC เฉพาะทะเบียนที่กำหนด ในช่วงวันที่เลือก — เกณฑ์ค่าปรับ (15/30/60 นาที) และระยะไม่ตรงจุดยังใช้ของ DC เดิม · บันทึกแล้วระบบประมวลผลใหม่และบันทึกขึ้น Sheet ให้อัตโนมัติ</p>
+        <form id="ps-form" class="ps-form" onsubmit="event.preventDefault();psAdd()">
+          <label>ทะเบียน<input id="ps-plate" list="plate-q-list" onfocus="fillPlateList()" oninput="psHint()" required placeholder="เช่น 3ฒก-2876"></label>
+          <label>เวลาเข้างาน<input id="ps-ss" type="time" required></label>
+          <label>มีผลตั้งแต่<input id="ps-from" type="date" required></label>
+          <label>ถึง (ไม่ใส่ = ไม่มีกำหนด)<input id="ps-to" type="date"></label>
+          <label class="ps-note">หมายเหตุ<input id="ps-note" placeholder="เช่น อนุโลม รอบส่งพิเศษ"></label>
+          <button type="submit" class="settings-btn settings-btn-primary">➕ บันทึก</button>
+        </form>
+        <div id="ps-hint" style="font-size:11.5px;color:var(--text2);margin:6px 0 10px"></div>
+        <div class="table-wrap" style="border-top:0!important"><table class="td-table" style="width:100%"><thead><tr><th>ทะเบียน</th><th>DC</th><th>เวลา DC</th><th>เวลาเฉพาะคัน</th><th>ตั้งแต่</th><th>ถึง</th><th>หมายเหตุ</th><th></th></tr></thead><tbody id="ps-tbody"></tbody></table></div>
+      </div>
       <!-- ส่วนที่ 2: ประเภทการปล่อยรถ -->
       <div class="settings-section">
         <h3>🚛 ประเภทการปล่อยรถ (ช่อง P) — รวมในการคำนวณ</h3>
@@ -1523,7 +1541,7 @@ function _proc(){
       return{status,diff,dist,fine,ts:v.s};
     }
 
-    const newMap={};
+    const newMap={}, PSL=plateStartList();
 
     if(S.efficiencyRaw){
       // ── MODE A: Full (efficiency + checkin) ──
@@ -1548,7 +1566,7 @@ function _proc(){
         const e=eff[k];
         // Lookup config by DC + vtCode (040/042) from Settings CFG
         const cfgKey=getCfgKey(e.dc,e.vtCode);
-        const c=CFG[cfgKey]||(cfg[normDC(e.dc)]||null); // fallback to file-loaded cfg
+        const c=withPlateStart(CFG[cfgKey]||(cfg[normDC(e.dc)]||null),e.plate,e.dateISO,PSL); // fallback to file-loaded cfg; เวลาเข้างานรายทะเบียน
         const v=ci[k]||null;
         const{status,diff,dist,fine,ts}=resolveStatus(v,c);
         const wv=isWaived(e.dc,e.code,e.dateISO);
@@ -1563,7 +1581,7 @@ function _proc(){
         const[dc,code,dateISO]=k.split('|');
         const vtCode='040'; // checkin-only: default to 040 (no vtype info in file)
         const cfgKey=getCfgKey(dc,vtCode);
-        const c=CFG[cfgKey]||(cfg[normDC(dc)]||null);
+        const c=withPlateStart(CFG[cfgKey]||(cfg[normDC(dc)]||null),v.plate,dateISO,PSL);
         const{status,diff,dist,fine,ts}=resolveStatus(v,c);
         // Apply waive rules
         const wv=isWaived(dc,code,dateISO);
@@ -2361,6 +2379,33 @@ function searchPlate(q){
   if(!rows.length)document.querySelector('#modal-body .td-wrap tbody').innerHTML='<tr><td colspan="13" class="no-data">ไม่พบทะเบียนนี้ในข้อมูล</td></tr>';
   document.getElementById('detail-modal').classList.add('show');
 }
+function psInfo(plate){const np=normPlate(plate);const a=S.results.filter(r=>normPlate(r.plate)===np);return a.length?{dc:[...new Set(a.map(r=>r.dc))].join(', '),ss:[...new Set(a.map(r=>{const c=CFG[getCfgKey(r.dc,extractVTCode(r.vehicleType)||'040')];return c?fmtTime(c.ss):r.configStart;}))].join(', '),n:a.length,plate:a[0].plate}:null;}
+function psHint(){const v=document.getElementById('ps-plate').value,i=v&&psInfo(v);document.getElementById('ps-hint').textContent=!v?'':i?`พบ ${i.plate} · ${i.dc} · เวลาเข้างานของ DC ${i.ss} · มีข้อมูล ${i.n} วัน`:'⚠️ ยังไม่พบทะเบียนนี้ในข้อมูล (บันทึกไว้ล่วงหน้าได้)';}
+function renderPlateStart(){
+  const tb=document.getElementById('ps-tbody'); if(!tb)return;
+  const L=plateStartList().map((x,i)=>Object.assign({i},x)).sort((a,b)=>normPlate(a.plate).localeCompare(normPlate(b.plate))||String(a.from).localeCompare(String(b.from)));
+  const d=v=>v?fmtTH(v):'—';
+  tb.innerHTML=L.map(x=>{const inf=psInfo(x.plate)||{};return `<tr><td style="font-weight:600">${escAttr(x.plate)}</td><td>${escAttr(inf.dc||'-')}</td><td>${escAttr(inf.ss||'-')}</td><td style="font-weight:700;color:#0a2a5e">${escAttr(x.ss)}</td><td>${d(x.from)}</td><td>${d(x.to)}</td><td>${escAttr(x.note||'')}</td><td><button type="button" class="settings-btn settings-btn-secondary nx-admin-only" style="font-size:11px;padding:3px 10px" onclick="psDel(${x.i})">🗑 ลบ</button></td></tr>`;}).join('')||'<tr><td colspan="8" class="no-data">ยังไม่มีทะเบียนที่ตั้งเวลาเฉพาะ</td></tr>';
+}
+let PS_TOUCHED=new Set(); /* ทะเบียนที่เพิ่งลบ/แก้เวลาเฉพาะ — ให้ประมวลผลใหม่คิดนาทีช้าใหม่ */
+function psSave(list,msg){
+  plateStartList().concat(list).forEach(x=>PS_TOUCHED.add(normPlate(x.plate)));
+  const cur=(window.CID&&CID.getShare())||{};
+  const p=window.CID?CID.saveShare(Object.assign({},cur,{plateStart:list})):Promise.resolve();
+  return p.then(()=>{renderPlateStart();showToast(msg);if(S.results.length)reprocessCore();}).catch(e=>alert('บันทึกไม่สำเร็จ: '+e.message));
+}
+function psAdd(){
+  const plate=document.getElementById('ps-plate').value.trim(), ss=document.getElementById('ps-ss').value, from=document.getElementById('ps-from').value, to=document.getElementById('ps-to').value, note=document.getElementById('ps-note').value.trim();
+  if(!plate||!ss||!from)return; if(to&&to<from){alert('วันที่ "ถึง" ต้องไม่ก่อนวันที่ "ตั้งแต่"');return;}
+  const inf=psInfo(plate), P=inf?inf.plate:plate;
+  const list=plateStartList().filter(x=>!(normPlate(x.plate)===normPlate(P)&&x.from===from)).concat([{plate:P,ss,from,to:to||'',note}]);
+  psSave(list,`✓ ตั้งเวลาเข้างาน ${P} = ${ss} ตั้งแต่ ${fmtTH(from)} แล้ว — กำลังประมวลผลใหม่`).then(()=>{['ps-plate','ps-ss','ps-to','ps-note'].forEach(id=>document.getElementById(id).value='');psHint();});
+}
+function psDel(i){
+  const L=plateStartList(), x=L[i]; if(!x)return;
+  if(!confirm(`ลบเวลาเข้างานเฉพาะของ ${x.plate} (${x.ss} ตั้งแต่ ${fmtTH(x.from)})?\nรายการของคันนี้จะกลับไปใช้เวลาเข้างานของ DC`))return;
+  psSave(L.filter((_,j)=>j!==i),`ลบเวลาเฉพาะของ ${x.plate} แล้ว — กำลังประมวลผลใหม่`);
+}
 function showTeamDetail(dc,metric){
   const M=TEAM_METRIC[metric]; if(!M)return;
   const base=(S.teamData||getFilteredData()).filter(r=>!dc||r.dc===dc);
@@ -2846,7 +2891,7 @@ function buildSettingsPage(){
   if(sel){sel.innerHTML='<option value="">เลือก DC...</option>'+dcs.map(d=>`<option value="${d}">${d}</option>`).join('');}
 }
 
-function renderConfigTable(){
+function renderConfigTable(){try{renderPlateStart();}catch(e){}
   const q=(document.getElementById('cfg-search')?.value||'').toLowerCase();
   const show040=document.getElementById('cfg-filter-040')?.checked!==false;
   const show042=document.getElementById('cfg-filter-042')?.checked!==false;
@@ -3239,6 +3284,18 @@ function saveFineToggles(){
   storageSave(FINE_TOGGLE_KEY,JSON.stringify(FINE_TOGGLES));
   showToast('💾 บันทึกการตั้งค่าค่าปรับแล้ว — กด 🔄 ประมวลผลใหม่เพื่ออัปเดต');
 }
+/* ── เวลาเข้างานรายทะเบียน (ข้อยกเว้น) — เก็บในค่าตั้งแชร์ share.plateStart = [{plate,ss,from,to,note}] ── */
+function plateStartList(){try{const s=(window.CID&&CID.getShare&&CID.getShare())||{};return Array.isArray(s.plateStart)?s.plateStart:[];}catch(e){return [];}}
+function normPlate(v){return String(v||'').replace(/[\s\-]/g,'').toLowerCase();}
+function plateStartFor(plate,dateISO,list){
+  const np=normPlate(plate); if(!np)return null; let hit=null;
+  (list||plateStartList()).forEach(x=>{if(normPlate(x.plate)===np&&(!x.from||dateISO>=x.from)&&(!x.to||dateISO<=x.to)&&(!hit||(x.from||'')>=(hit.from||'')))hit=x;});
+  return hit;
+}
+function withPlateStart(c,plate,dateISO,list){
+  const h=plateStartFor(plate,dateISO,list); if(!h||!c)return c;
+  return Object.assign({},c,{sm:parseMin(h.ss),ss:fmtTime(h.ss)});
+}
 function applyFineToggles(status,baseFine){
   // Returns fine after applying toggle rules
   if(status==='สาย'&&!FINE_TOGGLES.late)return 0;
@@ -3263,6 +3320,9 @@ function processData(){
 function reprocessData(){
   if(!S.results.length){alert('ไม่มีข้อมูลสะสมให้ประมวลผลใหม่');return;}
   if(!confirm(`ประมวลผลใหม่จาก Config / Waive / Settings ปัจจุบัน\nกับข้อมูลสะสม ${S.results.length.toLocaleString()} รายการ\n\nดำเนินการ?`))return;
+  reprocessCore();
+}
+function reprocessCore(){
   showLoading('กำลังประมวลผลใหม่...');
   setTimeout(()=>{
     try{
@@ -3277,12 +3337,15 @@ function reprocessData(){
       } else {
         for(const[k,v]of Object.entries(CFG)){const[dc]=k.split('|');if(!cfg[dc])cfg[dc]={sm:v.sm,ss:v.ss,f15:v.f15,f30:v.f30,f60:v.f60};}
       }
-      let changed=0;
+      let changed=0; const PSL=plateStartList(), PSN=new Set(PSL.map(x=>normPlate(x.plate)).concat([...PS_TOUCHED])); PS_TOUCHED.clear();
       for(const r of S.results){
         const vtCode=extractVTCode(r.vehicleType)||'040';
         const cfgKey=getCfgKey(r.dc,vtCode);
-        const c=CFG[cfgKey]||(cfg[normDC(r.dc)]||null);
-        if(!c)continue;
+        const c0=CFG[cfgKey]||(cfg[normDC(r.dc)]||null);
+        if(!c0)continue;
+        const c=withPlateStart(c0,r.plate,r.dateISO,PSL);
+        /* ทะเบียนที่มี/เคยมีเวลาเข้างานเฉพาะ: คิดนาทีที่ช้าใหม่จากเวลาเข้างานที่ใช้จริง */
+        if(r.checkinTime&&r.checkinTime!=='-'&&c.sm!=null&&(c!==c0||(PSN.has(normPlate(r.plate))&&r.configStart!==c.ss))){const m=parseMin(r.checkinTime);if(m!=null)r.diffMin=m-c.sm;}
         // Recalculate status + fine
         const oldStatus=r.status,oldFine=r.waived?r.waivedFine:r.fine;
         let newFine=0,newStatus='ไม่ Check in';
@@ -3640,10 +3703,10 @@ document.addEventListener('DOMContentLoaded', function(){
 })();
 
 </script>
-<script src="config.js?v=14"></script>
-<script src="boot.js?v=14"></script>
-<script src="daily.js?v=14"></script>
-<script src="share.js?v=14"></script>
-<script src="period.js?v=14"></script>
+<script src="config.js?v=15"></script>
+<script src="boot.js?v=15"></script>
+<script src="daily.js?v=15"></script>
+<script src="share.js?v=15"></script>
+<script src="period.js?v=15"></script>
 </body>
 </html>
