@@ -64,21 +64,28 @@ window.waiveAllInDC = function () { if (!admin) return toast('เฉพาะผ
 var soonT = null;
 function autoSaveSoon() { if (!ONLINE || !admin) return; clearTimeout(soonT); soonT = setTimeout(function () { saveAll({ auto: true }); }, 2500); }
 
-/* ---------- กันข้อมูลจากหน้าเก่าทับของใหม่: ตรวจว่า Sheet ถูกบันทึกจากเครื่องอื่นหลังเปิดหน้านี้หรือไม่ ---------- */
-var BASE_SIG = '';
-function sigOf(R) { var st = R.settings || {}; return (R.updated || '') + '|' + JSON.stringify(Object.keys(st).sort().map(function (k) { return [k, st[k]]; })); }
+/* ---------- บันทึกเฉพาะที่เปลี่ยน + กันข้อมูลจากหน้าเก่าทับของใหม่ ----------
+   BASE_* = สภาพของ Sheet ตอนที่หน้านี้โหลด/บันทึกล่าสุด ใช้หาว่าแถวไหนเปลี่ยน และค่าตั้งไหนถูกเครื่องอื่นแก้ */
+var BASE_UPD = '', BASESET = {}, BASEROWS = new Map(), stale = false;
+var SETALL = SYNC.concat(['share']);
+function rkey(r) { return r.dc + '|' + r.code + '|' + r.dateISO; }
+var WI = COLS.indexOf('waived');
+function encS(r) { var e = enc(r); if (e[WI] === '0') e[WI] = ''; return JSON.stringify(e); }   /* waived false = ไม่มีค่า: ไม่นับเป็นการเปลี่ยน */
 function fetchR() { return fetch(API + '?v=' + V + '&t=' + Date.now()).then(function (r) { return r.json(); }).then(function (R) { if (!R || !R.ok) throw new Error('bad'); return R; }); }
-var CONFLICT = '⚠️ มีการบันทึกข้อมูลจากเครื่องอื่นหลังจากคุณเปิดหน้านี้ จึงยังไม่บันทึกทับ เพื่อไม่ให้ข้อมูลของอีกเครื่องหาย\nกด "โหลดข้อมูลล่าสุด" ที่แถบด้านบน แล้วทำรายการที่ยังไม่ได้บันทึกอีกครั้ง';
-/* ok=true: ข้อมูลในหน้านี้เป็นชุดล่าสุดแล้ว (โหลดใหม่ให้เองถ้าไม่มีงานค้าง) · ok=false: มีงานค้างที่ชนกับของใหม่ */
+function fetchMeta() { return fetch(API + '?meta=1&t=' + Date.now()).then(function (r) { return r.json(); }).then(function (M) { if (!M || !M.ok) throw new Error('bad'); return M; }); }
+function setsChanged(M) { var st = M.settings || {}; return SETALL.filter(function (k) { return (st[k] == null ? null : st[k]) !== (BASESET[k] == null ? null : BASESET[k]); }); }
+var CONFLICT = '⚠️ ค่าตั้งที่คุณแก้ ถูกแก้จากเครื่องอื่นหลังจากคุณเปิดหน้านี้ จึงยังไม่บันทึกทับ เพื่อไม่ให้ของอีกเครื่องหาย\nกด "โหลดข้อมูลล่าสุด" ที่แถบด้านบน แล้วแก้ค่าตั้งนั้นอีกครั้ง';
+/* ok=true: ทำงานต่อได้ (ถ้าไม่มีงานค้างและ Sheet ใหม่กว่า จะโหลดชุดล่าสุดให้ก่อน)
+   ok=false: มีงานค้าง และค่าตั้งใน Sheet ถูกเครื่องอื่นแก้ — ถ้าทำต่อจะคำนวณจากค่าตั้งเก่า */
 function ensureFresh() {
   if (!ONLINE || !loaded || !sheetOK) return Promise.resolve(true);
-  return fetchR().then(function (R) {
-    if (sigOf(R) === BASE_SIG) return true;
-    if (dirtyKeys().length) { stale = true; bar(); return false; }
-    ingest(R); applyAll(); bar(); toast('🔄 โหลดข้อมูลล่าสุดจาก Sheet แล้ว (มีการอัปเดตจากเครื่องอื่น)'); return true;
+  return fetchMeta().then(function (M) {
+    var sc = setsChanged(M); if ((M.updated || '') === BASE_UPD && !sc.length) return true;
+    if (!dirtyKeys().length) return fetchR().then(function (R) { ingest(R); applyAll(); bar(); toast('🔄 โหลดข้อมูลล่าสุดจาก Sheet แล้ว (มีการอัปเดตจากเครื่องอื่น)'); return true; });
+    if (sc.length) { stale = true; bar(); return false; }
+    return true;   /* เครื่องอื่นแก้แค่ผลรายคัน: บันทึกแบบเฉพาะที่เปลี่ยนไม่ทับกัน */
   }).catch(function () { return true; });
 }
-var stale = false;
 function reloadLatest() { fetchR().then(function (R) { dirty = {}; stale = false; ingest(R); applyAll(); bar(); say('✓ โหลดข้อมูลล่าสุดแล้ว'); }); }
 ['processData', 'reprocessData'].forEach(function (fn) {
   var o = window[fn]; if (typeof o !== 'function') return;
@@ -106,7 +113,7 @@ window.CID = {
     var s = JSON.stringify(obj);
     if (!ONLINE) { orig.save(SHARE_LOCAL, s); return Promise.resolve(obj); }
     if (!admin) return Promise.reject(new Error('กรุณาเข้าสู่ระบบผู้ดูแลก่อน'));
-    return post({ a: 'settings', settings: { share: s } }).then(function () { SHARE = obj; return fetchR().then(function (R) { if (!dirtyKeys().length) BASE_SIG = sigOf(R); }, function () {}).then(function () { return obj; }); });
+    return post({ a: 'settings', settings: { share: s } }).then(function () { SHARE = obj; BASESET.share = s; return obj; });
   },
   sheetInfo: function () { return { count: sheetCount, updated: updated }; }
 };
@@ -157,39 +164,102 @@ function say(t) { var m = $('cid-msg'); if (!m) { m = document.createElement('di
 
 /* ---------- บันทึกทั้งหมดลง Sheet ---------- */
 var saving = false;
+function rowDiff(rows) {
+  var up = [], seen = new Set(), del = [];
+  rows.forEach(function (r) { var k = rkey(r); seen.add(k); var e = encS(r); if (BASEROWS.get(k) !== e) up.push(r); });
+  BASEROWS.forEach(function (v, k) { if (!seen.has(k)) del.push(k); });
+  return { up: up, del: del };
+}
+function waiveDiff() {   /* Waive รายคัน: ส่งเฉพาะที่เพิ่ม/ลบ ให้ Sheet รวมกับของเครื่องอื่น (ถ้ากฎ Waive เปลี่ยนด้วย ส่งทั้งก้อน) */
+  try {
+    var a = JSON.parse(BASESET.nimex_waive_v1 || '{}'), b = JSON.parse(MEM.nimex_waive_v1 || '{}');
+    if (JSON.stringify(a.rules || []) !== JSON.stringify(b.rules || [])) return null;
+    var am = a.map || {}, bm = b.map || {};
+    return { add: Object.keys(bm).filter(function (k) { return !am[k]; }), del: Object.keys(am).filter(function (k) { return !bm[k]; }) };
+  } catch (e) { return null; }
+}
+var saving = false;
 function saveAll(opt) {
   var auto = opt && opt.auto === true;
   if (!admin) return auto ? bar() : openLogin(saveAll);
   if (saving) { if (auto) pendingAuto = true; return; }
   var d = dirtyKeys(); if (!d.length) return;
-  var rows = S.results, dates = Array.from(new Set(rows.map(function (r) { return r.dateISO; }))).sort(), dcs = new Set(rows.map(function (r) { return r.dc; })).size;
-  var setK = d.filter(function (k) { return k !== 'results'; });
+  var rows = S.results, setK = d.filter(function (k) { return k !== 'results'; });
+  var wd = setK.indexOf('nimex_waive_v1') >= 0 ? waiveDiff() : null;
+  var blobK = setK.filter(function (k) { return !(k === 'nimex_waive_v1' && wd); });
+  var D = dirty.results ? rowDiff(rows) : { up: [], del: [] };
+  var full = dirty.results && (D.up.length + D.del.length > Math.max(3000, rows.length * 0.5));
   var txt = 'บันทึกลง Google Sheet ให้ผู้ชมทุกคนเห็น\n';
-  if (dirty.results) txt += '\n• ผลการ Check-in ' + rows.length.toLocaleString() + ' รายการ (ใน Sheet ตอนนี้ ' + sheetCount.toLocaleString() + ')\n• วันที่ ' + (dates.length ? fmtTH(dates[0]) + ' – ' + fmtTH(dates[dates.length - 1]) + ' (' + dates.length + ' วัน)' : '—') + '\n• ' + dcs + ' DC\n  ข้อมูลผลใน Sheet จะถูกแทนที่ด้วยชุดนี้ทั้งหมด';
+  if (dirty.results) txt += full ? '\n• ผลการ Check-in ทั้งชุด ' + rows.length.toLocaleString() + ' รายการ (ใน Sheet ตอนนี้ ' + sheetCount.toLocaleString() + ') — แทนที่ทั้งหมด'
+    : '\n• ผลการ Check-in เฉพาะที่เปลี่ยน: แก้/เพิ่ม ' + D.up.length.toLocaleString() + ' · ลบ ' + D.del.length.toLocaleString() + ' รายการ (รายการอื่นใน Sheet ไม่ถูกแตะ)';
   if (setK.length) txt += '\n• ค่าตั้ง: ' + setK.map(function (k) { return SYNC_NAME[k]; }).join(', ');
-  /* บันทึกอัตโนมัติหลังประมวลผล: ข้ามหน้าต่างยืนยัน เว้นแต่ข้อมูลดูผิดปกติ (โหลดจาก Sheet ไม่สำเร็จ หรือจำนวนรายการลดลงมาก) */
-  var risky = !sheetOK || (dirty.results && sheetCount > 0 && rows.length < sheetCount * 0.9);
-  if (auto && risky) txt = '⚠️ ระบบหยุดบันทึกอัตโนมัติ เพราะ' + (!sheetOK ? 'โหลดข้อมูลจาก Sheet ไม่สำเร็จ' : 'จำนวนรายการลดลงจาก ' + sheetCount.toLocaleString() + ' เหลือ ' + rows.length.toLocaleString()) + '\nตรวจสอบก่อน แล้วกด OK เพื่อบันทึกต่อ\n\n' + txt;
+  /* บันทึกอัตโนมัติ: ข้ามหน้าต่างยืนยัน เว้นแต่ข้อมูลดูผิดปกติ (โหลดจาก Sheet ไม่สำเร็จ หรือจะลบรายการจำนวนมาก) */
+  var nDel = full ? Math.max(0, sheetCount - rows.length) : D.del.length;
+  var risky = !sheetOK || (dirty.results && sheetCount > 0 && nDel > Math.max(50, sheetCount * 0.1));
+  if (auto && risky) txt = '⚠️ ระบบหยุดบันทึกอัตโนมัติ เพราะ' + (!sheetOK ? 'โหลดข้อมูลจาก Sheet ไม่สำเร็จ' : 'จะลบ ' + nDel.toLocaleString() + ' รายการจาก Sheet (' + sheetCount.toLocaleString() + ' → ' + rows.length.toLocaleString() + ')') + '\nตรวจสอบก่อน แล้วกด OK เพื่อบันทึกต่อ\n\n' + txt;
   if ((!auto || risky) && !window.confirm(txt)) return;
   saving = true; say('กำลังตรวจข้อมูลล่าสุด…');
-  var p = fetchR().then(function (R) { if (sigOf(R) !== BASE_SIG) { stale = true; var e = new Error('conflict'); e.conflict = 1; throw e; } say('กำลังบันทึก…'); }, function () { say('กำลังบันทึก…'); });
-  if (setK.length) p = p.then(function () { var o = {}; setK.forEach(function (k) { o[k] = MEM[k] == null ? null : MEM[k]; }); return post({ a: 'settings', settings: o }); })
-    .then(function () { setK.forEach(function (k) { delete dirty[k]; }); });
-  if (dirty.results) p = p.then(function () { return pushRows(rows, function (n) { say('กำลังบันทึก ' + n.toLocaleString() + ' / ' + rows.length.toLocaleString() + ' รายการ…'); }); })
-    .then(function (r) { sheetCount = r.total; delete dirty.results; });
-  p.then(function () { return fetchR().then(function (R) { BASE_SIG = sigOf(R); updated = R.updated || new Date().toISOString(); }, function () { updated = new Date().toISOString(); }); })
-    .then(function () { say('✓ บันทึกแล้ว · ผู้ชมเห็นข้อมูลใหม่แล้ว'); toast('✅ บันทึกลง Google Sheet แล้ว'); })
+  var MM = null;
+  var p = fetchMeta().then(function (M) {
+    MM = M;
+    var sc = setsChanged(M).filter(function (k) { return blobK.indexOf(k) >= 0; });
+    if (sc.length || (full && (M.updated || '') !== BASE_UPD)) { stale = true; var e = new Error('conflict'); e.conflict = 1; throw e; }
+    say('กำลังบันทึก…');
+  }, function () { say('กำลังบันทึก…'); });
+  if (blobK.length) p = p.then(function () { var o = {}; blobK.forEach(function (k) { o[k] = MEM[k] == null ? null : MEM[k]; }); return post({ a: 'settings', settings: o }); })
+    .then(function () { blobK.forEach(function (k) { BASESET[k] = MEM[k] == null ? null : MEM[k]; delete dirty[k]; }); });
+  if (wd) p = p.then(function () {
+      if (!wd.add.length && !wd.del.length) return { waive: MEM.nimex_waive_v1 };
+      return post({ a: 'waive', add: wd.add, del: wd.del }).catch(function (e) {   /* Apps Script รุ่นเก่า: ส่งทั้งก้อน */
+        if (!/unknown/.test(String(e && e.message))) throw e;
+        if (MM && setsChanged(MM).indexOf('nimex_waive_v1') >= 0) { stale = true; var c = new Error('conflict'); c.conflict = 1; throw c; }
+        return post({ a: 'settings', settings: { nimex_waive_v1: MEM.nimex_waive_v1 } }).then(function () { return { waive: MEM.nimex_waive_v1 }; });
+      });
+    })
+    .then(function (r) {
+      var merged = r.waive || MEM.nimex_waive_v1, mine = MEM.nimex_waive_v1;
+      BASESET.nimex_waive_v1 = merged; MEM.nimex_waive_v1 = merged; delete dirty.nimex_waive_v1;
+      if (merged !== mine && typeof loadSettings === 'function') try { loadSettings(); } catch (e) {}   /* รับ Waive ของเครื่องอื่นมาด้วย */
+    });
+  if (dirty.results) p = p.then(function () {
+    var step = function (n, all) { say('กำลังบันทึก ' + n.toLocaleString() + ' / ' + all.toLocaleString() + ' รายการ…'); };
+    if (!full && !D.up.length && !D.del.length) { delete dirty.results; return { total: sheetCount }; }   /* ไม่มีแถวไหนเปลี่ยน */
+    return (full ? pushRows(rows, step) : pushPatch(D, step).catch(function (e) {
+      if (!(e && e.oldServer)) throw e;   /* Apps Script รุ่นเก่า: ส่งทั้งชุด — ต้องไม่มีเครื่องอื่นบันทึกคั่น */
+      if (MM && (MM.updated || '') !== BASE_UPD) { stale = true; var c = new Error('conflict'); c.conflict = 1; throw c; }
+      return pushRows(rows, step);
+    }))
+      .then(function (r) {
+        sheetCount = r.total; delete dirty.results;
+        if (r.full) { BASEROWS = new Map(); rows.forEach(function (x) { BASEROWS.set(rkey(x), encS(x)); }); }
+        else { D.up.forEach(function (x) { BASEROWS.set(rkey(x), encS(x)); }); D.del.forEach(function (k) { BASEROWS.delete(k); }); }
+        if (r.updated) { if ((r.prev || '') === BASE_UPD) BASE_UPD = r.updated; updated = r.updated; }   /* เครื่องอื่นบันทึกคั่น → ยังถือว่าเก่า ให้โหลดใหม่เมื่อว่าง */
+        return r;
+      });
+  });
+  p.then(function (r) { if (!dirty.results && r && !r.updated) updated = new Date().toISOString(); say('✓ บันทึกแล้ว · ผู้ชมเห็นข้อมูลใหม่แล้ว'); toast('✅ บันทึกลง Google Sheet แล้ว'); })
     .catch(function (e) { if (e && e.conflict) { say(CONFLICT.replace('\n', ' ')); alert(CONFLICT); return; } say('บันทึกไม่สำเร็จ: ' + errTh(e) + ' (ข้อมูลเดิมใน Sheet ยังอยู่ครบ)'); })
     .then(function () { saving = false; bar(); if (pendingAuto) { pendingAuto = false; saveAll({ auto: true }); } });
 }
 var pendingAuto = false;
 /* เรียกจากหน้าเว็บหลังประมวลผลไฟล์ (อัปโหลด, ประมวลผลใหม่, Waive จากไฟล์) */
 function autoSave() { if (!ONLINE || !loaded) return; setTimeout(function () { saveAll({ auto: true }); }, 300); }
+function pushPatch(D, step) {   /* ส่งเฉพาะแถวที่เปลี่ยน ทีละไม่เกิน 3,000 แถว (ชุดแรกส่งรายการที่ลบไปด้วย) */
+  var all = D.up.length, i = 0, first = null, last = null;
+  function send() {
+    var part = D.up.slice(i, i + 3000), del = first ? [] : D.del;
+    return post({ a: 'patch', up: part.map(enc), del: del }).then(function (r) {
+      if (!first) first = r; last = r; i += part.length; step(i, all);
+      return i < all ? send() : { total: last.total, prev: first.prev, updated: last.updated };
+    }, function (e) { if (!first && /unknown/.test(String(e && e.message))) { var x = new Error('old'); x.oldServer = 1; throw x; } throw e; });
+  }
+  return send();
+}
 function pushRows(rows, step) {
   var i = 0;
   return post({ a: 'begin' }).then(function next() {
-    if (i >= rows.length) return post({ a: 'finish', expect: rows.length, note: 'save' });
-    var part = rows.slice(i, i + 4000).map(enc); i += part.length; step(i);
+    if (i >= rows.length) return post({ a: 'finish', expect: rows.length, note: 'save' }).then(function (r) { r.full = 1; return r; });
+    var part = rows.slice(i, i + 4000).map(enc); i += part.length; step(i, rows.length);
     return post({ a: 'append', rows: part }).then(next);
   });
 }
@@ -246,7 +316,9 @@ function ingest(R) {
   try { SHARE = st.share ? JSON.parse(st.share) : {}; } catch (e) { SHARE = {}; }
   var ci = {}; (R.cols || COLS).forEach(function (c, i) { ci[c] = i; });
   S.results = (R.rows || []).map(function (a) { return dec(COLS.map(function (c) { return a[ci[c]]; })); });
-  sheetCount = S.results.length; updated = R.updated || ''; sheetOK = true; BASE_SIG = sigOf(R); stale = false;
+  sheetCount = S.results.length; updated = R.updated || ''; sheetOK = true; stale = false;
+  BASE_UPD = R.updated || ''; BASESET = {}; SETALL.forEach(function (k) { BASESET[k] = st[k] == null ? null : st[k]; });
+  BASEROWS = new Map(); S.results.forEach(function (x) { BASEROWS.set(rkey(x), encS(x)); });
   var noSun = S.results.filter(function (r) { return !(r.dateISO && new Date(r.dateISO + 'T00:00:00').getDay() === 0); });
   var sunCut = S.results.length - noSun.length; S.results = noSun;
   loaded = true; dirty = {}; if (sunCut) dirty.results = 1;   /* มีวันอาทิตย์ใน Sheet → แอดมินกดบันทึกเพื่อลบออก */

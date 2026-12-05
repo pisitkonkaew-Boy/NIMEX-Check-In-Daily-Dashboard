@@ -3383,7 +3383,7 @@ function reprocessCore(){
         const wv=isWaived(r.dc,r.code,r.dateISO);
         if(r.status!==newStatus||(!r.waived&&r.fine!==newFine)){changed++;}
         r.status=newStatus;
-        r.waivedFine=newFine;
+        r.waivedFine=wv?newFine:0; // เหมือนตอนอัปโหลด: เก็บค่าปรับเดิมเฉพาะรายการที่ Waive
         r.fine=wv?0:newFine;
         r.waived=wv||undefined;
         r.configStart=c.ss||r.configStart;
@@ -3719,10 +3719,10 @@ document.addEventListener('DOMContentLoaded', function(){
 })();
 
 </script>
-<script src="config.js?v=16"></script>
-<script src="boot.js?v=16"></script>
-<script src="daily.js?v=16"></script>
-<script src="share.js?v=16"></script>
-<script src="period.js?v=16"></script>
+<script src="config.js?v=17"></script>
+<script src="boot.js?v=17"></script>
+<script src="daily.js?v=17"></script>
+<script src="share.js?v=17"></script>
+<script src="period.js?v=17"></script>
 </body>
 </html>

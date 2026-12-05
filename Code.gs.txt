@@ -11,6 +11,7 @@ var COLS = ['dc','code','plate','vehicleType','vehicleKind','dateISO','configSta
 var SET_KEYS = ['nimex_config_v1','nimex_vkind_v1','nimex_vtype_v1','nimex_waive_v1','nimex_fine_toggles_v1','nimex_dc_exclude_v1','share'];
 var CK = 'cid-data', CHUNK = 90000, PART = 45000, TMP = 'Rows_upload';
 
+function rk_(r) { return r[0] + '|' + r[1] + '|' + r[5]; }   /* คีย์แถว: dc|code|dateISO */
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function tab_(name, head) {
   var t = ss_().getSheetByName(name);
@@ -58,7 +59,9 @@ function cachePut_(s) {
 function cacheClear_() { CacheService.getScriptCache().remove(CK + '-n'); }
 function refresh_() { cacheClear_(); try { cachePut_(publicJson_()); } catch (x) {} }
 
-function doGet() {
+function doGet(e) {
+  /* ?meta=1 : เฉพาะเวลาอัปเดตและค่าตั้ง (เบา) ใช้ตรวจว่ามีเครื่องอื่นบันทึกหรือยัง */
+  if (e && e.parameter && e.parameter.meta) return json_({ ok: true, meta: 1, updated: PropertiesService.getScriptProperties().getProperty('UPDATED') || '', settings: readSettings_() });
   var s = null;
   try { s = cacheGet_(); } catch (e) {}
   if (!s) { s = publicJson_(); try { cachePut_(s); } catch (e) {} }
@@ -88,6 +91,42 @@ function doPost(e) {
       refresh_();
       return json_({ ok: true, settings: cur });
     }
+    if (b.a === 'patch') {            // แก้เฉพาะรายการ: up = แถวใหม่/แถวที่เปลี่ยน (ระบุด้วย dc|code|dateISO), del = คีย์ที่ลบ
+      var up = b.up || [], del = b.del || [];
+      if (!Array.isArray(up) || !Array.isArray(del) || up.length > 20000 || del.length > 20000) return json_({ ok: false, error: 'bad_rows' });
+      var prev = PropertiesService.getScriptProperties().getProperty('UPDATED') || '';
+      var t = tab_('Rows', COLS), n = t.getLastRow(), W = COLS.length;
+      var data = n > 1 ? t.getRange(2, 1, n - 1, W).getDisplayValues() : [], idx = {}, ch = {}, nCh = 0, n0 = data.length;
+      data.forEach(function (r, i) { idx[rk_(r)] = i; });
+      up.forEach(function (x) {
+        var row = COLS.map(function (c, i) { var v = x[i]; return v === null || v === undefined ? '' : String(v); }), k = rk_(row);
+        if (idx[k] != null) { data[idx[k]] = row; if (!ch[idx[k]]) { ch[idx[k]] = 1; nCh++; } } else { idx[k] = data.length; data.push(row); }
+      });
+      var ds = {}, nDel = 0; del.forEach(function (k) { if (idx[k] != null) { ds[k] = 1; nDel++; } });
+      if (nDel || nCh > 300) {          // ลบแถว หรือแก้หลายแถว: เขียนทั้งตารางทีเดียว
+        if (nDel) data = data.filter(function (r) { return !ds[rk_(r)]; });
+        if (n > 1) t.getRange(2, 1, n - 1, W).clearContent();
+        if (data.length) { var rg = t.getRange(2, 1, data.length, W); rg.setNumberFormat('@'); rg.setValues(data); }
+      } else {                          // แก้ไม่กี่แถว: เขียนเฉพาะแถวนั้น + ต่อท้ายแถวใหม่
+        Object.keys(ch).forEach(function (i) { var r1 = t.getRange(+i + 2, 1, 1, W); r1.setNumberFormat('@'); r1.setValues([data[+i]]); });
+        if (data.length > n0) { var r2 = t.getRange(n0 + 2, 1, data.length - n0, W); r2.setNumberFormat('@'); r2.setValues(data.slice(n0)); }
+      }
+      var now = new Date().toISOString();
+      PropertiesService.getScriptProperties().setProperty('UPDATED', now);
+      log_('patch', 'แก้ ' + nCh + ' · เพิ่ม ' + (up.length - nCh) + ' · ลบ ' + nDel + ' → ' + data.length + ' rows' + (b.note ? ' · ' + b.note : ''));
+      refresh_();
+      return json_({ ok: true, total: data.length, changed: nCh, added: up.length - nCh, deleted: nDel, prev: prev, updated: now });
+    }
+    if (b.a === 'waive') {            // รวมรายการ Waive รายคันเข้ากับของเดิมใน Sheet (ไม่ทับของเครื่องอื่น)
+      var cs = readSettings_(), w;
+      try { w = JSON.parse(cs.nimex_waive_v1 || '{}'); } catch (x) { w = {}; }
+      w.rules = w.rules || []; w.map = w.map || {};
+      (b.add || []).forEach(function (k) { w.map[String(k)] = true; });
+      (b.del || []).forEach(function (k) { delete w.map[String(k)]; });
+      cs.nimex_waive_v1 = JSON.stringify(w); writeSettings_(cs);
+      log_('waive', '+' + (b.add || []).length + ' −' + (b.del || []).length); refresh_();
+      return json_({ ok: true, waive: cs.nimex_waive_v1 });
+    }
     if (b.a === 'begin') {            // แท็บชั่วคราวสำหรับรับข้อมูลชุดใหม่ทั้งหมด
       var old = ss_().getSheetByName(TMP); if (old) ss_().deleteSheet(old);
       tab_(TMP, COLS);
@@ -110,10 +149,11 @@ function doPost(e) {
       if (typeof b.expect === 'number' && b.expect !== total) return json_({ ok: false, error: 'count_mismatch', got: total, expect: b.expect });
       var ot = ss_().getSheetByName('Rows'); if (ot) ss_().deleteSheet(ot);
       nt.setName('Rows');
-      PropertiesService.getScriptProperties().setProperty('UPDATED', new Date().toISOString());
+      var prevU = PropertiesService.getScriptProperties().getProperty('UPDATED') || '', nowU = new Date().toISOString();
+      PropertiesService.getScriptProperties().setProperty('UPDATED', nowU);
       log_(b.note || 'upload', total + ' rows');
       refresh_();
-      return json_({ ok: true, total: total });
+      return json_({ ok: true, total: total, prev: prevU, updated: nowU });
     }
     return json_({ ok: false, error: 'unknown' });
   } finally { lock.releaseLock(); }
