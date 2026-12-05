@@ -2388,23 +2388,27 @@ function renderPlateStart(){
   tb.innerHTML=L.map(x=>{const inf=psInfo(x.plate)||{};return `<tr><td style="font-weight:600">${escAttr(x.plate)}</td><td>${escAttr(inf.dc||'-')}</td><td>${escAttr(inf.ss||'-')}</td><td style="font-weight:700;color:#0a2a5e">${escAttr(x.ss)}</td><td>${d(x.from)}</td><td>${d(x.to)}</td><td>${escAttr(x.note||'')}</td><td><button type="button" class="settings-btn settings-btn-secondary nx-admin-only" style="font-size:11px;padding:3px 10px" onclick="psDel(${x.i})">🗑 ลบ</button></td></tr>`;}).join('')||'<tr><td colspan="8" class="no-data">ยังไม่มีทะเบียนที่ตั้งเวลาเฉพาะ</td></tr>';
 }
 let PS_TOUCHED=new Set(); /* ทะเบียนที่เพิ่งลบ/แก้เวลาเฉพาะ — ให้ประมวลผลใหม่คิดนาทีช้าใหม่ */
-function psSave(list,msg){
-  plateStartList().concat(list).forEach(x=>PS_TOUCHED.add(normPlate(x.plate)));
-  const cur=(window.CID&&CID.getShare())||{};
-  const p=window.CID?CID.saveShare(Object.assign({},cur,{plateStart:list})):Promise.resolve();
-  return p.then(()=>{renderPlateStart();showToast(msg);if(S.results.length)reprocessCore();}).catch(e=>alert('บันทึกไม่สำเร็จ: '+e.message));
+function psSave(mk,msg){   /* mk(listล่าสุด) → listใหม่ — โหลดค่าล่าสุดจาก Sheet ก่อน เพื่อไม่ทับของเครื่องอื่น */
+  const fresh=window.CID&&CID.ensureFresh?CID.ensureFresh():Promise.resolve(true);
+  return fresh.then(ok=>{
+    if(!ok)throw new Error('มีรายการที่ยังไม่ได้บันทึกในหน้านี้ และ Sheet มีข้อมูลใหม่จากเครื่องอื่น — กดบันทึกหรือโหลดข้อมูลล่าสุดก่อน');
+    const old=plateStartList(), list=mk(old);
+    old.concat(list).forEach(x=>PS_TOUCHED.add(normPlate(x.plate)));
+    const cur=(window.CID&&CID.getShare())||{};
+    return window.CID?CID.saveShare(Object.assign({},cur,{plateStart:list})):Promise.resolve();
+  }).then(()=>{renderPlateStart();showToast(msg);if(S.results.length)reprocessCore();}).catch(e=>alert('บันทึกไม่สำเร็จ: '+e.message));
 }
 function psAdd(){
   const plate=document.getElementById('ps-plate').value.trim(), ss=document.getElementById('ps-ss').value, from=document.getElementById('ps-from').value, to=document.getElementById('ps-to').value, note=document.getElementById('ps-note').value.trim();
   if(!plate||!ss||!from)return; if(to&&to<from){alert('วันที่ "ถึง" ต้องไม่ก่อนวันที่ "ตั้งแต่"');return;}
   const inf=psInfo(plate), P=inf?inf.plate:plate;
-  const list=plateStartList().filter(x=>!(normPlate(x.plate)===normPlate(P)&&x.from===from)).concat([{plate:P,ss,from,to:to||'',note}]);
-  psSave(list,`✓ ตั้งเวลาเข้างาน ${P} = ${ss} ตั้งแต่ ${fmtTH(from)} แล้ว — กำลังประมวลผลใหม่`).then(()=>{['ps-plate','ps-ss','ps-to','ps-note'].forEach(id=>document.getElementById(id).value='');psHint();});
+  psSave(L=>L.filter(x=>!(normPlate(x.plate)===normPlate(P)&&x.from===from)).concat([{plate:P,ss,from,to:to||'',note}]),`✓ ตั้งเวลาเข้างาน ${P} = ${ss} ตั้งแต่ ${fmtTH(from)} แล้ว — กำลังประมวลผลใหม่`).then(()=>{['ps-plate','ps-ss','ps-to','ps-note'].forEach(id=>document.getElementById(id).value='');psHint();});
 }
 function psDel(i){
   const L=plateStartList(), x=L[i]; if(!x)return;
   if(!confirm(`ลบเวลาเข้างานเฉพาะของ ${x.plate} (${x.ss} ตั้งแต่ ${fmtTH(x.from)})?\nรายการของคันนี้จะกลับไปใช้เวลาเข้างานของ DC`))return;
-  psSave(L.filter((_,j)=>j!==i),`ลบเวลาเฉพาะของ ${x.plate} แล้ว — กำลังประมวลผลใหม่`);
+  const key=JSON.stringify(x);
+  psSave(M=>M.filter(y=>JSON.stringify(y)!==key),`ลบเวลาเฉพาะของ ${x.plate} แล้ว — กำลังประมวลผลใหม่`);
 }
 function showTeamDetail(dc,metric){
   const M=TEAM_METRIC[metric]; if(!M)return;
@@ -2426,6 +2430,16 @@ function fineCell(r){
   if(!(r.fine>0))return '<td class="r">-</td>';
   return canWaive()?`<td class="r"><button type="button" class="td-waive" data-wk="${k}" title="กดเพื่อ Waive ค่าปรับรายการนี้">${r.fine.toLocaleString()} <span>🎫 Waive</span></button></td>`:`<td class="r" style="color:var(--danger);font-weight:700">${r.fine.toLocaleString()}</td>`;
 }
+function teamWaiveAll(rows){
+  if(window.CID&&CID.online&&!CID.isAdmin()){showToast('เฉพาะผู้ดูแล');return;}
+  const t=rows.filter(r=>r.fine>0&&!r.waived); if(!t.length)return;
+  const sum=t.reduce((a,r)=>a+r.fine,0), ds=t.map(r=>r.dateISO).sort();
+  if(!confirm(`Waive ค่าปรับ ${t.length} รายการที่แสดงอยู่ รวม ${sum.toLocaleString()} บาท\n(${fmtTH(ds[0])} – ${fmtTH(ds[ds.length-1])})\n\nดำเนินการ?`))return;
+  t.forEach(r=>{WAIVE_MAP[`${r.dc}|${r.code}|${r.dateISO}`]=true;r.waivedFine=r.fine;r.fine=0;r.waived=true;});
+  saveWaive();saveToStorage(S.results);buildAllViews();renderTeamDetail();
+  showToast(`🎫 Waive ${t.length} รายการ (${sum.toLocaleString()} บาท) แล้ว`);
+  window.CID&&CID.autoSaveSoon&&CID.autoSaveSoon();
+}
 function teamToggleWaive(key){
   const [dc,code,dateISO]=key.split('|');
   const wrap=document.querySelector('#modal-body .td-wrap'), top=wrap?wrap.scrollTop:0;
@@ -2445,6 +2459,7 @@ function renderTeamDetail(){
   <div class="td-tools">
     <input type="search" id="td-q" placeholder="🔍 ค้นหาทะเบียน / รหัสรถ${showDC?' / DC':''}" value="${escAttr(_td.q)}" aria-label="ค้นหาในรายการ">
     <div class="td-seg" role="group" aria-label="มุมมอง"><button type="button" data-v="list" class="${_td.view==='list'?'on':''}">รายการทั้งหมด</button><button type="button" data-v="plate" class="${_td.view==='plate'?'on':''}">สรุปตามทะเบียน</button></div>
+    ${rows.some(r=>r.fine>0&&!r.waived)?`<button type="button" class="settings-btn settings-btn-secondary nx-admin-only" id="td-waive-all" style="font-size:11.5px;padding:5px 12px">🎫 Waive ทั้งหมดที่แสดง</button>`:''}
     <button type="button" class="settings-btn settings-btn-secondary" id="td-xlsx" style="font-size:11.5px;padding:5px 12px">⬇ Excel</button>
   </div>`;
   if(waived)html+=`<div style="font-size:11.5px;color:var(--text2);margin:-4px 0 8px">มีรายการที่ได้รับยกเว้นค่าปรับ (Waive) ${waived} รายการ</div>`;
@@ -2465,6 +2480,7 @@ function renderTeamDetail(){
   qi.oninput=()=>{_td.q=qi.value;const pos=qi.selectionStart;renderTeamDetail();const n=document.getElementById('td-q');n.focus();n.setSelectionRange(pos,pos);};
   body.querySelectorAll('.td-seg button').forEach(b=>b.onclick=()=>{_td.view=b.dataset.v;renderTeamDetail();});
   document.getElementById('td-xlsx').onclick=()=>exportTeamDetail(rows);
+  const wa=document.getElementById('td-waive-all'); if(wa)wa.onclick=()=>teamWaiveAll(rows);
   body.querySelectorAll('[data-pl]').forEach(tr=>tr.onclick=()=>{_td.q=tr.dataset.pl;_td.view='list';renderTeamDetail();});
   body.querySelectorAll('[data-wk]').forEach(b=>b.onclick=e=>{e.stopPropagation();teamToggleWaive(b.dataset.wk);});
 }
@@ -3703,10 +3719,10 @@ document.addEventListener('DOMContentLoaded', function(){
 })();
 
 </script>
-<script src="config.js?v=15"></script>
-<script src="boot.js?v=15"></script>
-<script src="daily.js?v=15"></script>
-<script src="share.js?v=15"></script>
-<script src="period.js?v=15"></script>
+<script src="config.js?v=16"></script>
+<script src="boot.js?v=16"></script>
+<script src="daily.js?v=16"></script>
+<script src="share.js?v=16"></script>
+<script src="period.js?v=16"></script>
 </body>
 </html>

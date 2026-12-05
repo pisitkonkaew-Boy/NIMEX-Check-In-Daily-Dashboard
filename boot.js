@@ -58,8 +58,38 @@ window.goPage = function (name) {
   if (ONLINE && !admin && ['upload', 'settings', 'share'].indexOf(name) >= 0) return openLogin(function () { window.goPage(name); });
   return orig.goPage.apply(this, arguments);
 };
-window.toggleWaiveRecord = function () { if (!admin) return toast('เฉพาะผู้ดูแล'); return orig.waive1.apply(this, arguments); };
-window.waiveAllInDC = function () { if (!admin) return toast('เฉพาะผู้ดูแล'); return orig.waiveDC.apply(this, arguments); };
+window.toggleWaiveRecord = function () { if (!admin) return toast('เฉพาะผู้ดูแล'); var r = orig.waive1.apply(this, arguments); autoSaveSoon(); return r; };
+window.waiveAllInDC = function () { if (!admin) return toast('เฉพาะผู้ดูแล'); var r = orig.waiveDC.apply(this, arguments); autoSaveSoon(); return r; };
+/* Waive แล้วบันทึกขึ้น Sheet เองหลังหยุดกด 2.5 วินาที (กดหลายรายการติดกันได้ บันทึกครั้งเดียว) */
+var soonT = null;
+function autoSaveSoon() { if (!ONLINE || !admin) return; clearTimeout(soonT); soonT = setTimeout(function () { saveAll({ auto: true }); }, 2500); }
+
+/* ---------- กันข้อมูลจากหน้าเก่าทับของใหม่: ตรวจว่า Sheet ถูกบันทึกจากเครื่องอื่นหลังเปิดหน้านี้หรือไม่ ---------- */
+var BASE_SIG = '';
+function sigOf(R) { var st = R.settings || {}; return (R.updated || '') + '|' + JSON.stringify(Object.keys(st).sort().map(function (k) { return [k, st[k]]; })); }
+function fetchR() { return fetch(API + '?v=' + V + '&t=' + Date.now()).then(function (r) { return r.json(); }).then(function (R) { if (!R || !R.ok) throw new Error('bad'); return R; }); }
+var CONFLICT = '⚠️ มีการบันทึกข้อมูลจากเครื่องอื่นหลังจากคุณเปิดหน้านี้ จึงยังไม่บันทึกทับ เพื่อไม่ให้ข้อมูลของอีกเครื่องหาย\nกด "โหลดข้อมูลล่าสุด" ที่แถบด้านบน แล้วทำรายการที่ยังไม่ได้บันทึกอีกครั้ง';
+/* ok=true: ข้อมูลในหน้านี้เป็นชุดล่าสุดแล้ว (โหลดใหม่ให้เองถ้าไม่มีงานค้าง) · ok=false: มีงานค้างที่ชนกับของใหม่ */
+function ensureFresh() {
+  if (!ONLINE || !loaded || !sheetOK) return Promise.resolve(true);
+  return fetchR().then(function (R) {
+    if (sigOf(R) === BASE_SIG) return true;
+    if (dirtyKeys().length) { stale = true; bar(); return false; }
+    ingest(R); applyAll(); bar(); toast('🔄 โหลดข้อมูลล่าสุดจาก Sheet แล้ว (มีการอัปเดตจากเครื่องอื่น)'); return true;
+  }).catch(function () { return true; });
+}
+var stale = false;
+function reloadLatest() { fetchR().then(function (R) { dirty = {}; stale = false; ingest(R); applyAll(); bar(); say('✓ โหลดข้อมูลล่าสุดแล้ว'); }); }
+['processData', 'reprocessData'].forEach(function (fn) {
+  var o = window[fn]; if (typeof o !== 'function') return;
+  window[fn] = function () {
+    var self = this, args = arguments; if (!ONLINE || !admin) return o.apply(self, args);
+    showLoading('กำลังตรวจข้อมูลล่าสุดใน Sheet…');
+    ensureFresh().then(function (ok) { hideLoading(); if (!ok) return alert(CONFLICT); o.apply(self, args); });
+  };
+});
+setInterval(function () { if (ONLINE && admin && !saving && !dirtyKeys().length && document.visibilityState === 'visible') ensureFresh(); }, 180000);
+document.addEventListener('visibilitychange', function () { if (ONLINE && admin && !saving && !dirtyKeys().length && document.visibilityState === 'visible') ensureFresh(); });
 
 function mark(k) { if (!loaded) return; dirty[k] = 1; bar(); }
 function dirtyKeys() { return Object.keys(dirty); }
@@ -67,6 +97,8 @@ function dirtyKeys() { return Object.keys(dirty); }
 /* ---------- ค่าตั้งแชร์/อินโฟกราฟิก ---------- */
 window.CID = {
   autoSave: function () { autoSave(); },
+  autoSaveSoon: function () { autoSaveSoon(); },
+  ensureFresh: function () { return ensureFresh(); },
   online: ONLINE,
   isAdmin: function () { return admin; },
   getShare: function () { if (!ONLINE) { try { return JSON.parse(orig.load(SHARE_LOCAL) || '{}'); } catch (e) { return {}; } } return SHARE; },
@@ -74,7 +106,7 @@ window.CID = {
     var s = JSON.stringify(obj);
     if (!ONLINE) { orig.save(SHARE_LOCAL, s); return Promise.resolve(obj); }
     if (!admin) return Promise.reject(new Error('กรุณาเข้าสู่ระบบผู้ดูแลก่อน'));
-    return post({ a: 'settings', settings: { share: s } }).then(function () { SHARE = obj; return obj; });
+    return post({ a: 'settings', settings: { share: s } }).then(function () { SHARE = obj; return fetchR().then(function (R) { if (!dirtyKeys().length) BASE_SIG = sigOf(R); }, function () {}).then(function () { return obj; }); });
   },
   sheetInfo: function () { return { count: sheetCount, updated: updated }; }
 };
@@ -115,9 +147,11 @@ function bar() {
   el.className = 'cid-sync' + (d.length ? ' warn' : '');
   el.innerHTML = '<span>☁️ Google Sheet: ' + sheetCount.toLocaleString() + ' รายการ · อัปเดต ' + t + '</span>' +
     (d.length ? '<b>⚠️ ยังไม่ได้บันทึก: ' + d.map(function (k) { return SYNC_NAME[k] || k; }).join(', ') + '</b><button type="button" id="cid-save">💾 บันทึกลง Google Sheet</button>' : '<span class="ok">✓ ตรงกับ Sheet</span>') +
+    (stale ? '<b>⚠️ Sheet มีข้อมูลใหม่จากเครื่องอื่น</b><button type="button" id="cid-reload">🔄 โหลดข้อมูลล่าสุด (ทิ้งรายการที่ยังไม่บันทึก)</button>' : '') +
     (mig ? '<b>เบราว์เซอร์นี้มีข้อมูลเดิม ' + mig.rows.length.toLocaleString() + ' รายการ (' + fmtTH(mig.d0) + ' – ' + fmtTH(mig.d1) + ')</b><button type="button" id="cid-mig">⬆️ ย้ายข้อมูลเดิมขึ้น Google Sheet</button>' : '');
   var b = $('cid-save'); if (b) b.onclick = saveAll;
   var m = $('cid-mig'); if (m) m.onclick = migrate;
+  var rl = $('cid-reload'); if (rl) rl.onclick = function () { if (confirm('ทิ้งรายการที่ยังไม่บันทึกในหน้านี้ แล้วโหลดข้อมูลล่าสุดจาก Sheet?')) reloadLatest(); };
 }
 function say(t) { var m = $('cid-msg'); if (!m) { m = document.createElement('div'); m.id = 'cid-msg'; m.setAttribute('role', 'status'); $('cid-sync').after(m); } m.textContent = t; }
 
@@ -137,14 +171,15 @@ function saveAll(opt) {
   var risky = !sheetOK || (dirty.results && sheetCount > 0 && rows.length < sheetCount * 0.9);
   if (auto && risky) txt = '⚠️ ระบบหยุดบันทึกอัตโนมัติ เพราะ' + (!sheetOK ? 'โหลดข้อมูลจาก Sheet ไม่สำเร็จ' : 'จำนวนรายการลดลงจาก ' + sheetCount.toLocaleString() + ' เหลือ ' + rows.length.toLocaleString()) + '\nตรวจสอบก่อน แล้วกด OK เพื่อบันทึกต่อ\n\n' + txt;
   if ((!auto || risky) && !window.confirm(txt)) return;
-  saving = true; say('กำลังบันทึก…');
-  var p = Promise.resolve();
+  saving = true; say('กำลังตรวจข้อมูลล่าสุด…');
+  var p = fetchR().then(function (R) { if (sigOf(R) !== BASE_SIG) { stale = true; var e = new Error('conflict'); e.conflict = 1; throw e; } say('กำลังบันทึก…'); }, function () { say('กำลังบันทึก…'); });
   if (setK.length) p = p.then(function () { var o = {}; setK.forEach(function (k) { o[k] = MEM[k] == null ? null : MEM[k]; }); return post({ a: 'settings', settings: o }); })
     .then(function () { setK.forEach(function (k) { delete dirty[k]; }); });
   if (dirty.results) p = p.then(function () { return pushRows(rows, function (n) { say('กำลังบันทึก ' + n.toLocaleString() + ' / ' + rows.length.toLocaleString() + ' รายการ…'); }); })
     .then(function (r) { sheetCount = r.total; delete dirty.results; });
-  p.then(function () { updated = new Date().toISOString(); say('✓ บันทึกแล้ว · ผู้ชมเห็นข้อมูลใหม่แล้ว'); toast('✅ บันทึกลง Google Sheet แล้ว'); })
-    .catch(function (e) { say('บันทึกไม่สำเร็จ: ' + errTh(e) + ' (ข้อมูลเดิมใน Sheet ยังอยู่ครบ)'); })
+  p.then(function () { return fetchR().then(function (R) { BASE_SIG = sigOf(R); updated = R.updated || new Date().toISOString(); }, function () { updated = new Date().toISOString(); }); })
+    .then(function () { say('✓ บันทึกแล้ว · ผู้ชมเห็นข้อมูลใหม่แล้ว'); toast('✅ บันทึกลง Google Sheet แล้ว'); })
+    .catch(function (e) { if (e && e.conflict) { say(CONFLICT.replace('\n', ' ')); alert(CONFLICT); return; } say('บันทึกไม่สำเร็จ: ' + errTh(e) + ' (ข้อมูลเดิมใน Sheet ยังอยู่ครบ)'); })
     .then(function () { saving = false; bar(); if (pendingAuto) { pendingAuto = false; saveAll({ auto: true }); } });
 }
 var pendingAuto = false;
@@ -205,6 +240,17 @@ function ui() {
   setAdmin(admin);
 }
 
+function ingest(R) {
+  var st = R.settings || {};
+  MEM = {}; SYNC.forEach(function (k) { if (st[k] != null) MEM[k] = st[k]; });
+  try { SHARE = st.share ? JSON.parse(st.share) : {}; } catch (e) { SHARE = {}; }
+  var ci = {}; (R.cols || COLS).forEach(function (c, i) { ci[c] = i; });
+  S.results = (R.rows || []).map(function (a) { return dec(COLS.map(function (c) { return a[ci[c]]; })); });
+  sheetCount = S.results.length; updated = R.updated || ''; sheetOK = true; BASE_SIG = sigOf(R); stale = false;
+  var noSun = S.results.filter(function (r) { return !(r.dateISO && new Date(r.dateISO + 'T00:00:00').getDay() === 0); });
+  var sunCut = S.results.length - noSun.length; S.results = noSun;
+  loaded = true; dirty = {}; if (sunCut) dirty.results = 1;   /* มีวันอาทิตย์ใน Sheet → แอดมินกดบันทึกเพื่อลบออก */
+}
 function start() {
   ui();
   if (!ONLINE) return;
@@ -216,15 +262,7 @@ function start() {
   var appP = new Promise(function (res) { setTimeout(res, 150); });   /* ให้ init เดิมของหน้า (50 ms) ทำงานก่อน */
   Promise.all([authP, dataP, appP]).then(function (x) {
     var R = x[1]; if (!R || !R.ok) throw new Error('bad');
-    var st = R.settings || {};
-    SYNC.forEach(function (k) { if (st[k] != null) MEM[k] = st[k]; });
-    try { SHARE = st.share ? JSON.parse(st.share) : {}; } catch (e) { SHARE = {}; }
-    var ci = {}; (R.cols || COLS).forEach(function (c, i) { ci[c] = i; });
-    S.results = (R.rows || []).map(function (a) { return dec(COLS.map(function (c) { return a[ci[c]]; })); });
-    sheetCount = S.results.length; updated = R.updated || ''; sheetOK = true;
-    var noSun = S.results.filter(function (r) { return !(r.dateISO && new Date(r.dateISO + 'T00:00:00').getDay() === 0); });
-    var sunCut = S.results.length - noSun.length; S.results = noSun;
-    loaded = true; dirty = {}; if (sunCut) dirty.results = 1;   /* มีวันอาทิตย์ใน Sheet → แอดมินกดบันทึกเพื่อลบออก */
+    ingest(R);
     hideLoading(); applyAll(); setAdmin(x[0]);
     if (!x[0] && wantAdmin) openLogin();
   }).catch(function () {
