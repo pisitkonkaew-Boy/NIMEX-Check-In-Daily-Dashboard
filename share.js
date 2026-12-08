@@ -52,7 +52,7 @@ function regionOf(dc) { var z = zmap()[String(dc).split(' ')[0]]; if (!z) return
 function hasRegions() { return Object.keys(zmap()).length > 0; }
 var GC = { A: '#123f8c', B: '#6e93d6', C: '#d4a72c', D: '#d9822b', F: '#b8334a' };
 var GE = { A: '🔵', B: '🟦', C: '🟡', D: '🟠', F: '🔴' }, MD = ['1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣','🔟'];
-var GOOD = '#1a9e5f', BAD = '#b8334a';           /* ผลต่าง: ดี = เขียว แย่ = แดง (ตามสกิล) */
+var GOOD = '#1d57b8', BAD = '#b8334a';           /* ผลต่าง: ดี = น้ำเงิน แย่ = แดง (ตามสกิล) */
 var COL = { on: '#1d57b8', late: '#b8860b', off: '#2f8f8f', nock: '#b8334a', prev: '#9fb0cc' };   /* สีสถานะเดียวกับหน้าแดชบอร์ด */
 var ST = { on: 'ตรงเวลา', lt: 'สาย', ab: 'ไม่ Check in', wp: 'Check in ไม่ตรงจุด' };
 var BWK = ['on', 'late', 'nock', 'off'];
@@ -162,7 +162,7 @@ function bwData(P, id) { return bw(dcRanked(P), id, 5, KBY[id].dir); }
 function diffTxt(t) {
   if (!Number.isFinite(t.diff)) return 'ไม่มีช่วงก่อนหน้า';
   var z = Math.abs(t.diff) < 0.05, s = (z ? '±' : t.diff > 0 ? '+' : '−') + Math.abs(t.diff).toFixed(1) + (KBY[t.id].pct ? ' จุด' : '%');
-  return (t.good === null ? '' : t.good ? '🟢 ' : '🔴 ') + s;
+  return (t.good === null ? '' : t.good ? '🔵 ' : '🔴 ') + s;
 }
 function summaryText() {
   var P = period(), L = ['📊 NIMEX Check-in Daily', '🗓️ ' + P.curLabel + '  |  📍 ' + scopeText(), P.prevLabel ? '↔️ เทียบ ' + P.prevLabel : '↔️ ไม่มีช่วงก่อนหน้า', '⚙️ ' + otherFilters()];
@@ -176,7 +176,7 @@ function summaryText() {
     if (!picked['bw_' + id]) return; var B = bwData(P, id);
     sec('🏅 ดีสุด/แย่สุด · ' + KBY[id].l + (KBY[id].dir < 0 ? ' (ต่ำ = ดี)' : '') + ' (DC ≥ ' + mr + ' รายการ)');
     if (!B.best.length) L.push('มี DC ไม่พอจัดอันดับ');
-    B.best.forEach(function (s) { L.push('🟢 ' + s.name + ': ' + p1(s[id]) + ' · ' + nf(s.n) + ' รายการ'); });
+    B.best.forEach(function (s) { L.push('🔵 ' + s.name + ': ' + p1(s[id]) + ' · ' + nf(s.n) + ' รายการ'); });
     B.worst.forEach(function (s) { L.push('🔴 ' + s.name + ': ' + p1(s[id]) + ' · ' + nf(s.n) + ' รายการ'); });
   });
   return L.join('\n');
@@ -396,10 +396,10 @@ function infographic(logo) {
   var sc = scopeText(); s += R(W - 330, 34, 302, 52, '#d4af37', 26) + T(W - 179, 68, '📍 ' + cut(sc, 22), { fs: 20, fw: 600, c: '#0a2a5e', a: 'middle' });
   var gap = 16, n = K.length, cw = (W - 56 - gap * (n - 1)) / n, cy = 140, chh = 170;
   K.forEach(function (t, i) {
-    var x = 28 + i * (cw + gap), bar = t.gr ? GC[t.gr] : '#d4af37', dc = t.good === null ? '#cfdcf2' : t.good ? '#5fe0a0' : '#ff8a98';
+    var x = 28 + i * (cw + gap), bar = t.gr ? GC[t.gr] : '#d4af37', dc = t.good === null ? '#cfdcf2' : t.good ? '#8fb8ff' : '#ff8a98';
     s += '<g transform="translate(' + x + ' ' + cy + ')">' + R(0, 0, cw, chh, '#0a2a5e', 16) + R(0, chh - 6, cw, 6, bar, 3);
     s += T(cw / 2, 38, t.l, { fs: 17, fw: 500, c: '#f0d57a', a: 'middle' }) + T(cw / 2, 98, fmtK(t.id, t.v), { fs: 44, fw: 600, c: '#fff', a: 'middle' });
-    s += T(cw / 2, 132, Number.isFinite(t.diff) ? (Math.abs(t.diff) < 0.05 ? '' : t.diff > 0 ? '▲ ' : '▼ ') + diffTxt(t).replace(/^🟢 |^🔴 /, '') : 'ไม่มีช่วงก่อนหน้า', { fs: 16, fw: 600, c: Number.isFinite(t.diff) ? dc : '#cfdcf2', a: 'middle' });
+    s += T(cw / 2, 132, Number.isFinite(t.diff) ? (Math.abs(t.diff) < 0.05 ? '' : t.diff > 0 ? '▲ ' : '▼ ') + diffTxt(t).replace(/^🔵 |^🔴 /, '') : 'ไม่มีช่วงก่อนหน้า', { fs: 16, fw: 600, c: Number.isFinite(t.diff) ? dc : '#cfdcf2', a: 'middle' });
     if (t.id === 'n') s += T(cw / 2, 154, nf(t.cars) + ' คัน', { fs: 13, c: '#cfdcf2', a: 'middle' });
     else if (KBY[t.id].dir < 0) s += T(cw / 2, 154, 'ต่ำ = ดี', { fs: 13, c: '#cfdcf2', a: 'middle' });
     if (t.gr) s += R(cw - 50, 12, 38, 38, bar, 10) + T(cw - 31, 39, t.gr, { fs: 22, fw: 600, c: '#fff', a: 'middle' });
@@ -415,7 +415,7 @@ function infographic(logo) {
 function sections(P) {
   var out = [], c = cfg(), mr = c.minRows, G = c.gradeOn;
   var gh = function (h) { return G ? h.concat(['เกรด']) : h; }, gv = function (r, g) { return G ? r.concat([g || '–']) : r; };
-  if (picked.kpi) out.push({ k: 'kpi', t: 'KPI หลัก', w: [3, 2, 2, 2, 1], head: gh(['ตัวชี้วัด', 'ช่วงนี้', 'ช่วงก่อนหน้า', 'ผลต่าง']), rows: kpiData(P).map(function (t) { return gv([t.l, fmtK(t.id, t.v) + (t.id === 'n' ? ' (' + nf(t.cars) + ' คัน)' : ''), P.prev ? fmtK(t.id, t.prev) : '–', diffTxt(t).replace(/^🟢 |^🔴 /, '')], t.gr); }) });
+  if (picked.kpi) out.push({ k: 'kpi', t: 'KPI หลัก', w: [3, 2, 2, 2, 1], head: gh(['ตัวชี้วัด', 'ช่วงนี้', 'ช่วงก่อนหน้า', 'ผลต่าง']), rows: kpiData(P).map(function (t) { return gv([t.l, fmtK(t.id, t.v) + (t.id === 'n' ? ' (' + nf(t.cars) + ' คัน)' : ''), P.prev ? fmtK(t.id, t.prev) : '–', diffTxt(t).replace(/^🔵 |^🔴 /, '')], t.gr); }) });
   if (picked.dc) out.push({ k: 'dc', t: 'DC ที่ % ตรงเวลาต่ำสุด 10 อันดับ (≥ ' + nf(mr) + ' รายการ)', w: [.6, 4, 1.4, 1.6, 1.4, 1.8, 1.8, 1.8, 1], head: gh(['#', 'DC', 'รายการ', '% ตรงเวลา', '% สาย', '% ไม่ Check in', '% ไม่ตรงจุด', 'ค่าปรับ (บาท)']), rows: dcWorst10(P).map(function (s, i) { return gv([i + 1, s.name, nf(s.n), p1(s.on), p1(s.late), p1(s.nock), p1(s.off), nf(s.fine)], s.gr); }) });
   if (picked.fine) out.push({ k: 'fine', t: 'DC ค่าปรับสูงสุด 10 อันดับ', w: [.6, 4, 1.4, 2, 2, 2, 2], head: ['#', 'DC', 'รายการ', 'ค่าปรับรวม (บาท)', 'สาย (บาท)', 'ไม่ตรงจุด (บาท)', 'ไม่ Check in (บาท)'], rows: dcFine10(P).map(function (s, i) { return [i + 1, s.name, nf(s.n), nf(s.fine), nf(s.f.lt), nf(s.f.wp), nf(s.f.ab)]; }) });
   if (picked.vt) out.push({ k: 'vt', t: 'ผลตามประเภทรถ', w: [4, 1.4, 1.2, 1.6, 1.4, 1.8, 1.8, 1.8], head: ['ประเภทรถ', 'รายการ', 'คัน', '% ตรงเวลา', '% สาย', '% ไม่ Check in', '% ไม่ตรงจุด', 'ค่าปรับ (บาท)'], rows: vtData(P).map(function (s) { return [s.name, nf(s.n), nf(s.cars), p1(s.on), p1(s.late), p1(s.nock), p1(s.off), nf(s.fine)]; }) });
@@ -502,6 +502,21 @@ function doPptx() {
 }
 
 /* ---------- หน้าต่างแชร์ ---------- */
+/* ---------- ผลราย DC (A4 แนวตั้ง): ใช้ dcData / stats / period เดิม ไม่คำนวณใหม่ ---------- */
+function dcPageList(ids) {
+  var P = period(), mr = cfg().minRows, cur = dcRanked(P), pm = {}, C = stats(P.cur), R = P.prev ? stats(P.prev) : null, c = cfg(), g = c.grade;
+  if (P.prev) dcData(P.prev).forEach(function (s) { pm[s.name] = s; });
+  return logoData().then(function (lg) {
+    return ids.map(function (id) {
+      var k = KBY[id], f = function (o) { return o && Number.isFinite(o[id]) ? o[id] : null; }, gOn = id === 'on' && c.gradeOn;
+      return { file: 'DC-' + id, sys: 'Check-in Daily', kpi: { name: k.l, dim: scopeText(), unit: k.pct ? '%' : id === 'fine' ? 'baht' : 'num', dec: k.pct ? 1 : 0, dir: k.dir,
+          grade: gOn ? grade : null, critTxt: gOn ? 'เกรด A ≥' + g.A + ' · B ≥' + g.B + ' · C ≥' + g.C + ' · D ≥' + g.D : '' },
+        period: { th: 'ช่วงวันที่', label: P.curLabel, prev: P.prevLabel }, total: { v: f(C), pv: R ? f(R) : null },
+        rows: cur.map(function (s) { return { name: String(s.name).replace(/^\d+\s+/, ''), v: f(s), n: s.n, pv: P.prev ? f(pm[s.name]) : null }; }), unitN: 'รายการ', logo: lg, fontCss: fontCss(), note: 'เฉพาะ DC ที่มี ≥ ' + mr + ' รายการ' };
+    });
+  });
+}
+function nxdcBox() { if (!window.NXDC || !adm()) return; var bs = document.querySelectorAll('#cis-body .cis-btns'), h = null; [].forEach.call(bs, function (b) { if (!h && b.querySelector('[data-act="xlsx"]')) h = b; }); if (h) NXDC.ui(h, { kpis: BWK.concat(['fine']).map(function (id) { return [id, KBY[id].l]; }), build: dcPageList, save: function (n, b) { download(b, n); }, stamp: fname, say: say }); }
 function render() {
   var P = period(), c = cfg();
   $('cis-body').innerHTML =
@@ -514,6 +529,7 @@ function render() {
     '<div class="cis-btns"><button type="button" data-act="xlsx">Excel</button><button type="button" data-act="pptx">PowerPoint</button><button type="button" data-act="png">รูป PNG ยาว</button></div>' +
     '<label class="cis-h" for="cis-text">ข้อความสรุป (คัดลอกไปวาง LINE / อีเมล)</label><textarea id="cis-text" rows="9">' + E(summaryText()) + '</textarea>' +
     '<div class="cis-btns"><button type="button" class="alt" data-act="copy">คัดลอกข้อความ</button><button type="button" class="alt" data-act="settings">⚙️ ตั้งค่าเกรด / กราฟ</button></div><p class="cis-msg" id="cis-msg" role="status"></p>';
+  nxdcBox();
 }
 function dayMode() { return !!(window.cidPeriod && cidPeriod.get().mode === 'day'); }
 function open() { if (!adm()) return; $('cis').hidden = false; render(); ensureZmap().then(function () { if (!$('cis').hidden) render(); }); }

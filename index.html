@@ -28,15 +28,15 @@ body[data-theme="light"]{
   --topbar:#14192b;--topbar-text:#fff;
   --accent:#123f8c;--accent2:#1d57b8;--warn:#b8860b;--danger:#b8334a;--purple:#6a4dbf;
   --shadow:0 2px 10px rgba(20,25,43,.09);--kpi-hover:#eef2ff;
-  --badge-ok-bg:#c5f0df;--badge-ok:#145c38;
+  --badge-ok-bg:#c5f0df;--badge-ok:#1d57b8;
 }
 body[data-theme="dark"]{
   --bg:#0a0d18;--surface:#121726;--surface2:#1a2038;--border:#232c48;--border2:#303d60;
   --text:#dde4f8;--text2:#7a8db8;--text3:#3d4d70;
   --topbar:#07090f;--topbar-text:#dde4f8;
-  --accent:#5580cc;--accent2:#28b070;--warn:#cc8a10;--danger:#cc4444;--purple:#8866e0;
+  --accent:#5580cc;--accent2:#1d57b8;--warn:#cc8a10;--danger:#cc4444;--purple:#8866e0;
   --shadow:0 2px 14px rgba(0,0,0,.45);--kpi-hover:#192038;
-  --badge-ok-bg:#0d3022;--badge-ok:#36cc7a;
+  --badge-ok-bg:#0d3022;--badge-ok:#8fb8ff;
 }
 body[data-theme="minimal"]{
   --bg:#f7f7f7;--surface:#fff;--surface2:#f2f2f2;--border:#e2e2e2;--border2:#ccc;
@@ -44,7 +44,7 @@ body[data-theme="minimal"]{
   --topbar:#fff;--topbar-text:#111;
   --accent:#333;--accent2:#1d57b8;--warn:#b86a00;--danger:#b83030;--purple:#5530a0;
   --shadow:0 1px 5px rgba(0,0,0,.07);--kpi-hover:#efefef;
-  --badge-ok-bg:#ddf5ea;--badge-ok:#145c38;
+  --badge-ok-bg:#ddf5ea;--badge-ok:#1d57b8;
 }
 
 body{font-family:'Prompt',sans-serif;font-size:14px;background:var(--bg);color:var(--text);min-height:100vh;transition:background .2s,color .2s}
@@ -147,11 +147,11 @@ body{font-family:'Prompt',sans-serif;font-size:14px;background:var(--bg);color:v
 .legend-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;flex-shrink:0}
 
 /* STATUS BADGES */
-.s-ontime{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;background:#d4f2e6;color:#1a6645;font-weight:500}
+.s-ontime{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;background:#d4f2e6;color:#1d57b8;font-weight:500}
 .s-late{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;background:#fef0c8;color:#7a5000;font-weight:500}
 .s-wrongplace{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;background:#ede4fc;color:#5b2eb8;font-weight:500}
 .s-nocheckin{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;background:#ece8f8;color:#3e2090;font-weight:500}
-body[data-theme="dark"] .s-ontime{background:#0d3020;color:#3de090}
+body[data-theme="dark"] .s-ontime{background:#0d3020;color:#8fb8ff}
 body[data-theme="dark"] .s-late{background:#281a00;color:#d4961a}
 body[data-theme="dark"] .s-wrongplace{background:#241546;color:#b794f6}
 body[data-theme="dark"] .s-nocheckin{background:#1c1040;color:#9070e0}
@@ -224,12 +224,12 @@ tbody td:last-child{border-right:none}
 .compare-card .cc-unit{font-size:12px;color:var(--text2);margin-bottom:8px}
 .compare-card .cc-diff{font-size:12px;font-weight:600;padding:3px 10px;border-radius:10px;display:inline-block}
 .diff-up-bad{background:#ffe0e0;color:#b83030}
-.diff-down-good{background:#d4f2e6;color:#145c38}
-.diff-up-good{background:#d4f2e6;color:#145c38}
+.diff-down-good{background:#d4f2e6;color:#1d57b8}
+.diff-up-good{background:#d4f2e6;color:#1d57b8}
 .diff-same{background:var(--surface2);color:var(--text2)}
 body[data-theme="dark"] .diff-up-bad{background:#3a1010;color:#e07070}
-body[data-theme="dark"] .diff-down-good{background:#0d3022;color:#4de090}
-body[data-theme="dark"] .diff-up-good{background:#0d3022;color:#4de090}
+body[data-theme="dark"] .diff-down-good{background:#0d3022;color:#8fb8ff}
+body[data-theme="dark"] .diff-up-good{background:#0d3022;color:#8fb8ff}
 
 /* WEEK CHIPS */
 .week-selector{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
@@ -326,7 +326,7 @@ body[data-theme="dark"] .diff-up-good{background:#0d3022;color:#4de090}
 .pwd-btn-row{display:flex;gap:10px;margin-top:16px}
 /* ─── GOOGLE SHEETS ─── */
 .gs-status-badge{font-size:11px;padding:4px 10px;border-radius:6px;font-weight:700;display:inline-block;margin-left:8px}
-.gs-ok{background:#d4f2e6;color:#1a6645}.gs-err{background:#fde8e8;color:#8b0000}.gs-pending{background:#fff3cd;color:#856404}
+.gs-ok{background:#d4f2e6;color:#1d57b8}.gs-err{background:#fde8e8;color:#8b0000}.gs-pending{background:#fff3cd;color:#856404}
 </style>
 <style id="nimex-kit">
 /* ══ NIMEX DESIGN KIT LAYER (หน้าตาเท่านั้น) ══ */
@@ -2183,7 +2183,7 @@ function buildRisk(){
   else if(latePct>10)
     problems.push({sev:'med',icon:'🟡',t:`อัตราการมาสายอยู่ในระดับเฝ้าระวัง ${latePct.toFixed(1)}%`,d:`รถมาสาย ${lt.toLocaleString()} คัน ควรติดตามอย่างใกล้ชิด DC ที่มีปัญหาสูงสุดคือ ${topLtDC?.dc||'-'}`});
   else
-    problems.push({sev:'low',icon:'🟢',t:`อัตราการมาสายอยู่ในเกณฑ์ดี ${latePct.toFixed(1)}%`,d:`รถมาสาย ${lt.toLocaleString()} คัน ต่ำกว่าเกณฑ์ 10% ถือว่าผ่านมาตรฐาน`});
+    problems.push({sev:'low',icon:'🔵',t:`อัตราการมาสายอยู่ในเกณฑ์ดี ${latePct.toFixed(1)}%`,d:`รถมาสาย ${lt.toLocaleString()} คัน ต่ำกว่าเกณฑ์ 10% ถือว่าผ่านมาตรฐาน`});
 
   // Problem 2: no check-in
   if(abPct>10)
@@ -2191,7 +2191,7 @@ function buildRisk(){
   else if(abPct>5)
     problems.push({sev:'med',icon:'🟡',t:`ไม่ Check in อยู่ในระดับเฝ้าระวัง ${abPct.toFixed(1)}%`,d:`รถไม่ Check in ${ab.toLocaleString()} คัน ควรตรวจสอบ DC ที่มีปัญหาสูงสุด: ${topAbDC?.dc||'-'}`});
   else
-    problems.push({sev:'low',icon:'🟢',t:`อัตราไม่ Check in ต่ำ ${abPct.toFixed(1)}%`,d:`รถไม่ Check in เพียง ${ab.toLocaleString()} คัน ถือว่าอยู่ในเกณฑ์ปกติ`});
+    problems.push({sev:'low',icon:'🔵',t:`อัตราไม่ Check in ต่ำ ${abPct.toFixed(1)}%`,d:`รถไม่ Check in เพียง ${ab.toLocaleString()} คัน ถือว่าอยู่ในเกณฑ์ปกติ`});
 
   // Problem 3: fine
   if(fn>100000)
@@ -2199,7 +2199,7 @@ function buildRisk(){
   else if(fn>50000)
     problems.push({sev:'med',icon:'🟡',t:`ค่าปรับรวมอยู่ในระดับเฝ้าระวัง ${fn.toLocaleString()} บาท`,d:`DC ค่าปรับสูงสุด: ${topFDC?.dc||'-'} (${topFDC?.fine.toLocaleString()||0} บาท) ควรดำเนินการแก้ไขป้องกัน`});
   else
-    problems.push({sev:'low',icon:'🟢',t:`ค่าปรับรวมอยู่ในเกณฑ์ปกติ ${fn.toLocaleString()} บาท`,d:`ค่าปรับต่ำกว่า 50,000 บาท ถือว่าการควบคุมเวลาเริ่มงานอยู่ในระดับดี`});
+    problems.push({sev:'low',icon:'🔵',t:`ค่าปรับรวมอยู่ในเกณฑ์ปกติ ${fn.toLocaleString()} บาท`,d:`ค่าปรับต่ำกว่า 50,000 บาท ถือว่าการควบคุมเวลาเริ่มงานอยู่ในระดับดี`});
 
   // Problem 4: Check in ไม่ตรงจุด (GPS distance > 2 กม.)
   if(wpPct>10)
@@ -2207,7 +2207,7 @@ function buildRisk(){
   else if(wpPct>3)
     problems.push({sev:'med',icon:'🟡',t:`Check in ไม่ตรงจุดอยู่ในระดับเฝ้าระวัง ${wpPct.toFixed(1)}%`,d:`รถ Check in ไม่ตรงจุด ${wp.toLocaleString()} คัน ควรตรวจสอบพิกัด GPS DC ที่มีปัญหาสูงสุด: ${topWpDC?.dc||'-'}`});
   else
-    problems.push({sev:'low',icon:'🟢',t:`Check in ไม่ตรงจุดอยู่ในเกณฑ์ปกติ ${wpPct.toFixed(1)}%`,d:`รถ Check in ไม่ตรงจุดเพียง ${wp.toLocaleString()} คัน ระบบ GPS ทำงานได้แม่นยำดี`});
+    problems.push({sev:'low',icon:'🔵',t:`Check in ไม่ตรงจุดอยู่ในเกณฑ์ปกติ ${wpPct.toFixed(1)}%`,d:`รถ Check in ไม่ตรงจุดเพียง ${wp.toLocaleString()} คัน ระบบ GPS ทำงานได้แม่นยำดี`});
 
   document.getElementById('risk-problems').innerHTML=problems.map(p=>`
     <div class="risk-item sev-${p.sev}" style="margin-bottom:10px">
@@ -3719,10 +3719,10 @@ document.addEventListener('DOMContentLoaded', function(){
 })();
 
 </script>
-<script src="config.js?v=17"></script>
-<script src="boot.js?v=17"></script>
-<script src="daily.js?v=17"></script>
-<script src="share.js?v=17"></script>
-<script src="period.js?v=17"></script>
+<script src="config.js?v=18"></script><script src="dcpage.js?v=1"></script>
+<script src="boot.js?v=18"></script>
+<script src="daily.js?v=18"></script>
+<script src="share.js?v=18"></script>
+<script src="period.js?v=18"></script>
 </body>
 </html>

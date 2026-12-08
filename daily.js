@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 var W = 1080, NAVY = '#0a2a5e', GOLD = '#d4af37', GOLD2 = '#f0d57a', INK = '#0b1f3f', MUTE = '#55657f', LINE = '#dde4f0', BG = '#eef2f9';
-var GOOD = '#1a9e5f', BAD = '#b8334a';
+var GOOD = '#1d57b8', BAD = '#b8334a';
 var COL = { on: '#1d57b8', lt: '#b8860b', wp: '#2f8f8f', ab: '#b8334a' };
 var ST = { on: 'ตรงเวลา', lt: 'สาย', ab: 'ไม่ Check in', wp: 'Check in ไม่ตรงจุด' };
 var SNAME = { lt: 'สาย', wp: 'ไม่ตรงจุด', ab: 'ไม่ Check in' };
@@ -61,7 +61,7 @@ function deltaTxt(cur, prev, kind, dir) {
   if (!dir) return { t: (d > 0 ? '▲ ' : '▼ ') + nf(Math.abs(d)), c: '#cfdcf2' };
   var good = dir > 0 ? d > 0 : d < 0;
   var txt = (d > 0 ? '▲ ' : '▼ ') + (kind === 'pct' ? Math.abs(d).toFixed(1) + ' จุด' : nf(Math.abs(d)) + (kind === 'baht' ? ' บาท' : ''));
-  return { t: txt, c: good ? '#5fe0a0' : '#ff9aac' };
+  return { t: txt, c: good ? '#8fb8ff' : '#ff9aac' };
 }
 function kpiGrid(y, items) {
   var gap = 16, cw = (W - 64 - gap * 2) / 3, ch = 128, s = '';
